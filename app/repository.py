@@ -17,14 +17,18 @@ def lock_item(conn, item_id):
     return conn.execute("SELECT id FROM items WHERE id = %s FOR UPDATE", (item_id,)).fetchone()
 
 
-def conflicting_reservation(conn, item_id, start_date, end_date):
-    return conn.execute(
-        """SELECT id FROM reservations
-           WHERE item_id = %s AND status = 'confirmed'
-             AND start_date < %s AND end_date > %s LIMIT 1""",
-        (item_id, end_date, start_date),
-    ).fetchone() is not None
+def confirmed_reservations(conn, item_id):
+    rows = conn.execute(
+        """SELECT start_date, end_date
+           FROM reservations
+           WHERE item_id = %s AND status = 'confirmed'""",
+        (item_id,),
+    ).fetchall()
 
+    return [
+        {"start_date": row[0], "end_date": row[1]}
+        for row in rows
+    ]
 
 def create_reservation(conn, user_id, item_id, start_date, end_date):
     row = conn.execute(

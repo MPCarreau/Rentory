@@ -1,4 +1,5 @@
 """Use-case layer: atomic check-and-insert under an item row lock."""
+
 from app import domain, repository
 
 
@@ -11,11 +12,24 @@ class ItemUnavailable(Exception):
 
 
 def reserve(conn, user_id, item_id, start_date, end_date):
+
+    # Validate the requested dates in the domain layer.
     domain.validate_dates(start_date, end_date)
-    # The transaction begins with the connection context in the HTTP layer.
-    # Lock BEFORE checking; competing requests for this item wait here.
+
+    # Acquire the item lock before checking availability.
     if repository.lock_item(conn, item_id) is None:
         raise ItemNotFound()
-    if repository.conflicting_reservation(conn, item_id, start_date, end_date):
+
+    # Retrieve existing confirmed reservations.
+    reservations = repository.confirmed_reservations(conn, item_id)
+
+    # Apply the domain availability rule.
+    if not domain.validate_availability(
+        start_date, end_date, reservations
+    ):
         raise ItemUnavailable()
-    return repository.create_reservation(conn, user_id, item_id, start_date, end_date)
+
+    # Create the reservation.
+    return repository.create_reservation(
+        conn, user_id, item_id, start_date, end_date
+    )
