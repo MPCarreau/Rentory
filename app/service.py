@@ -1,7 +1,12 @@
-"""Use-case layer: atomic reservations and idempotent requests."""
+"""Use-case layer: authorization, atomic reservations
+and idempotent requests."""
 
 from app import domain, repository
 
+
+# --------------------------------------------------
+# Service exceptions
+# --------------------------------------------------
 
 class ItemNotFound(Exception):
     pass
@@ -15,8 +20,35 @@ class IdempotencyKeyReuse(Exception):
     pass
 
 
-def reserve(conn, user_id, item_id, start_date, end_date,
+class InsufficientScope(Exception):
+    pass
+
+
+# --------------------------------------------------
+# Service-layer authorization
+# --------------------------------------------------
+
+def require_scope(user, required_scope):
+
+    # Verify that the authenticated user has the
+    # permission required to execute this operation.
+    if required_scope not in user.get("scopes", set()):
+        raise InsufficientScope()
+
+
+# --------------------------------------------------
+# Reservation creation
+# --------------------------------------------------
+
+def reserve(conn, user, item_id, start_date, end_date,
             idempotency_key):
+
+    # Enforce authorization before performing any
+    # business operation or modifying the database.
+    require_scope(user, "reservations:write")
+
+    # Obtain the user ID from the authenticated identity.
+    user_id = user["id"]
 
     # Validate the request.
     domain.validate_idempotency_key(idempotency_key)
@@ -71,3 +103,19 @@ def reserve(conn, user_id, item_id, start_date, end_date,
     )
 
     return response
+
+
+# --------------------------------------------------
+# Personal reservation retrieval
+# --------------------------------------------------
+
+def my_reservations(conn, user):
+
+    # Enforce read permission at the service layer.
+    require_scope(user, "reservations:read")
+
+    # Retrieve only reservations belonging to the
+    # authenticated user.
+    return repository.user_reservations(
+        conn, user["id"]
+    )

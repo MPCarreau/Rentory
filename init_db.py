@@ -16,10 +16,14 @@ with connect() as conn:
     # Create demo users.
     for email, password, scopes in [
         ("booker@rentory.test", "DemoBooker123!",
-         "reservations:read reservations:write"),
+        "reservations:read reservations:write"),
+
         ("reader@rentory.test", "DemoReader123!",
-         "reservations:read"),
-    ]:
+        "reservations:read"),
+
+        ("booker2@rentory.test", "DemoBooker456!",
+        "reservations:read reservations:write"),
+]:
         password_hash = bcrypt.hashpw(
             password.encode(), bcrypt.gensalt()
         ).decode()

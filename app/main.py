@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+import json
 
 from fastapi import FastAPI, HTTPException, Security, Header
 from fastapi.staticfiles import StaticFiles
@@ -8,7 +9,6 @@ from pydantic import BaseModel
 
 from app import auth, repository, service
 from app.database import connect
-import json
 
 
 # Initialize the FastAPI application.
@@ -21,15 +21,18 @@ app = FastAPI(
 # Locate the root directory of the project.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Use the published OpenAPI contract instead of
-# FastAPI's automatically generated contract.
+
+# --------------------------------------------------
+# OpenAPI contract
+# --------------------------------------------------
+
 def custom_openapi():
 
     # Return the cached contract if already loaded.
     if app.openapi_schema is not None:
         return app.openapi_schema
 
-    # Load the machine-readable API contract.
+    # Load the published machine-readable contract.
     contract_path = BASE_DIR / "openapi.json"
 
     with contract_path.open(encoding="utf-8") as file:
@@ -38,10 +41,10 @@ def custom_openapi():
     return app.openapi_schema
 
 
-# Configure FastAPI to use our published contract.
 app.openapi = custom_openapi
 
-# Serve static frontend files, including HTML, CSS and JavaScript.
+
+# Serve static frontend files.
 app.mount(
     "/frontend",
     StaticFiles(directory=BASE_DIR / "frontend"),
@@ -53,21 +56,17 @@ app.mount(
 # Request and response schemas
 # --------------------------------------------------
 
-# Defines the expected login request body.
 class LoginRequest(BaseModel):
     email: str
     password: str
 
 
-# Defines the expected reservation request body.
-# Pydantic validates the field types before processing.
 class ReservationRequest(BaseModel):
     item_id: int
     start_date: date
     end_date: date
 
 
-# Defines the public structure of a reservation response.
 class ReservationResponse(BaseModel):
     id: int
     user_id: int
@@ -84,7 +83,7 @@ class ReservationResponse(BaseModel):
 @app.get("/health")
 def health():
 
-    # Verify that the application can communicate with PostgreSQL.
+    # Verify connectivity to PostgreSQL.
     with connect() as conn:
         conn.execute("SELECT 1")
 
@@ -111,7 +110,7 @@ def login(body: LoginRequest):
             detail="invalid_credentials"
         )
 
-    # Generate a signed JWT for authenticated requests.
+    # Generate a signed JWT.
     return {
         "access_token": auth.issue_token(user),
         "token_type": "bearer"
@@ -125,7 +124,6 @@ def login(body: LoginRequest):
 @app.get("/items")
 def items():
 
-    # Retrieve the equipment catalogue from the database.
     with connect() as conn:
         return repository.list_items(conn)
 
@@ -142,15 +140,14 @@ def items():
 def reserve(
     body: ReservationRequest,
 
-    # Extract the idempotency key from the HTTP header.
-    # None allows the domain layer to handle missing keys
-    # using our documented application error code.
+    # Extract the idempotency key.
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key"
     ),
 
-    # Authenticate the caller and require write permission.
+    # Authenticate the caller and require write permission
+    # at the API layer.
     user=Security(
         auth.current_user,
         scopes=["reservations:write"]
@@ -158,33 +155,35 @@ def reserve(
 ):
     try:
 
-        # Open a database connection and transaction.
-        # The context manager commits on success and
-        # rolls back if an exception occurs.
+        # Open a database transaction.
         with connect() as conn:
 
-            # Delegate the reservation workflow to the service layer.
-            # The service coordinates domain validation, idempotency,
-            # pessimistic locking and database operations.
-            #
-            # The user ID comes from the authenticated JWT,
-            # rather than from the client's request body.
+            # Pass the complete authenticated identity.
+            # The service independently verifies permissions
+            # before executing the reservation workflow.
             return service.reserve(
                 conn,
-                user["id"],
+                user,
                 body.item_id,
                 body.start_date,
                 body.end_date,
                 idempotency_key
             )
 
-    # Translate service exceptions into HTTP responses.
-    # These handlers remain outside the connection context
-    # so failed operations trigger a transaction rollback.
+    # Translate service-layer authorization failures.
+    except service.InsufficientScope:
+
+        raise HTTPException(
+            status_code=403,
+            detail="insufficient_scope"
+        )
+
+    # Translate business exceptions into HTTP responses.
+    # Exceptions are handled outside the transaction
+    # so unsuccessful operations trigger rollback.
 
     except service.ItemNotFound:
 
-        # The requested equipment does not exist.
         raise HTTPException(
             status_code=404,
             detail="item_not_found"
@@ -192,8 +191,6 @@ def reserve(
 
     except service.ItemUnavailable:
 
-        # The equipment is already reserved during
-        # the requested rental period.
         raise HTTPException(
             status_code=409,
             detail="item_unavailable"
@@ -201,8 +198,6 @@ def reserve(
 
     except service.IdempotencyKeyReuse:
 
-        # The client reused an existing idempotency key
-        # with different reservation parameters.
         raise HTTPException(
             status_code=422,
             detail="idempotency_key_reuse"
@@ -210,8 +205,7 @@ def reserve(
 
     except ValueError as exc:
 
-        # Translate domain validation failures into
-        # client-readable HTTP error responses.
+        # Translate domain validation failures.
         if str(exc) == "Idempotency key is required":
             detail = "idempotency_key_required"
 
@@ -219,9 +213,6 @@ def reserve(
             detail = "invalid_idempotency_key"
 
         else:
-
-            # Preserve other validation errors,
-            # including invalid rental dates.
             detail = str(exc)
 
         raise HTTPException(
@@ -240,19 +231,28 @@ def reserve(
 )
 def my_reservations(
 
-    # Authenticate the caller and require read permission.
+    # Authenticate the caller and require read permission
+    # at the API layer.
     user=Security(
         auth.current_user,
         scopes=["reservations:read"]
     )
 ):
+    try:
 
-    # Retrieve only reservations belonging to the
-    # authenticated user, preventing access to other
-    # users' reservation records through this endpoint.
-    with connect() as conn:
-        return repository.user_reservations(
-            conn, user["id"]
+        with connect() as conn:
+
+            # Delegate authorization and personal
+            # reservation retrieval to the service layer.
+            return service.my_reservations(
+                conn, user
+            )
+
+    except service.InsufficientScope:
+
+        raise HTTPException(
+            status_code=403,
+            detail="insufficient_scope"
         )
 
 
@@ -260,10 +260,9 @@ def my_reservations(
 # Frontend
 # --------------------------------------------------
 
-# Serve the frontend without including this route
-# in the automatically generated OpenAPI schema.
 @app.get("/demo", include_in_schema=False)
 def demo_frontend():
+
     return FileResponse(
         BASE_DIR / "frontend" / "index.html"
     )
