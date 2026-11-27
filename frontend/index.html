@@ -1,0 +1,349 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rentory | Equipment Rentals</title>
+<link rel="stylesheet" href="/frontend/styles.css">
+</head>
+<body>
+
+<header>
+  <div class="logo">Rent<span>ory</span></div>
+  <small>Equipment Rental Platform</small>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Equipment rentals made simple.</h1>
+    <p>Browse equipment, reserve rental dates, and manage your bookings securely.</p>
+  </section>
+
+  <div class="layout">
+    <section class="card">
+      <div class="row">
+        <h2>Account</h2>
+        <span id="accountStatus" class="status">Not signed in</span>
+      </div>
+      <p>Sign in to manage your equipment reservations.</p>
+
+      <div id="loginForm">
+        <label for="email">Email address</label>
+        <input id="email" type="email" value="booker@rentory.test">
+
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="Enter password">
+
+        <button id="loginButton" onclick="login()">Sign In</button>
+      </div>
+
+      <div id="signedIn" hidden>
+        <p id="userEmail"></p>
+        <button class="danger" onclick="logout()">Sign Out</button>
+      </div>
+
+      <div id="loginMessage" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>Available Equipment</h2>
+        <button class="secondary" onclick="loadItems()">Refresh</button>
+      </div>
+      <p>Equipment currently listed in the Rentory inventory.</p>
+      <div id="itemsList" class="empty">Loading inventory...</div>
+    </section>
+
+    <section class="card">
+      <h2>Create a Reservation</h2>
+      <p>Choose equipment and select your rental dates.</p>
+
+      <label for="itemSelect">Equipment</label>
+      <select id="itemSelect">
+        <option value="">Loading equipment...</option>
+      </select>
+
+      <label for="startDate">Start date</label>
+      <input id="startDate" type="date">
+
+      <label for="endDate">End date</label>
+      <input id="endDate" type="date">
+
+      <button id="reserveButton" onclick="createReservation()">
+        Reserve Equipment
+      </button>
+
+      <div id="reservationMessage" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>My Reservations</h2>
+        <button class="secondary" onclick="loadReservations()">Refresh</button>
+      </div>
+      <p>Bookings associated with your account.</p>
+      <div id="reservationsList" class="empty">Sign in to view reservations.</div>
+    </section>
+
+    <section class="card full">
+      <h2>About Rentory</h2>
+      <p>
+        Rentory is a SOEN 387 project demonstrating REST API design,
+        JWT authentication, PostgreSQL persistence, layered architecture,
+        and concurrency-safe equipment reservations.
+      </p>
+      <span class="tag">OpenAPI 3.1</span>
+      <span class="tag">FastAPI</span>
+      <span class="tag">PostgreSQL</span>
+    </section>
+  </div>
+</main>
+
+<footer>Rentory — SOEN 387 Milestone 2</footer>
+
+<script>
+let token = "";
+let currentEmail = "";
+
+function showMessage(elementId, message, type = "") {
+  const element = document.getElementById(elementId);
+  element.className = "notice " + type;
+  element.textContent = message;
+}
+
+function authHeaders() {
+  return token ? { Authorization: "Bearer " + token } : {};
+}
+
+async function apiRequest(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(),
+      ...(options.headers || {})
+    }
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    let detail = data?.detail || response.statusText;
+    if (typeof detail !== "string") {
+      detail = JSON.stringify(detail);
+    }
+    const error = new Error(detail);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function login() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const button = document.getElementById("loginButton");
+
+  button.disabled = true;
+  try {
+    const data = await apiRequest("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password })
+    });
+
+    if (!data?.access_token) {
+      throw new Error("Login response did not contain an access token.");
+    }
+
+    token = data.access_token;
+    currentEmail = email;
+
+    document.getElementById("loginForm").hidden = true;
+    document.getElementById("signedIn").hidden = false;
+    document.getElementById("userEmail").textContent = email;
+    document.getElementById("accountStatus").textContent = "Authenticated";
+    document.getElementById("accountStatus").className = "status ok";
+
+    showMessage("loginMessage", "Successfully signed in.", "success");
+    await loadReservations();
+  } catch (error) {
+    showMessage("loginMessage", "Login failed: " + error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function logout() {
+  token = "";
+  currentEmail = "";
+  document.getElementById("loginForm").hidden = false;
+  document.getElementById("signedIn").hidden = true;
+  document.getElementById("accountStatus").textContent = "Not signed in";
+  document.getElementById("accountStatus").className = "status";
+  document.getElementById("reservationsList").textContent =
+    "Sign in to view reservations.";
+  document.getElementById("loginMessage").textContent = "";
+  document.getElementById("reservationMessage").textContent = "";
+}
+
+function makeItemCard(item) {
+  const card = document.createElement("div");
+  card.className = "item";
+
+  const name = document.createElement("strong");
+  name.textContent = item.name || "Equipment #" + item.id;
+
+  const id = document.createElement("small");
+  id.textContent = "Equipment ID: " + item.id;
+
+  card.append(name, id);
+  return card;
+}
+
+async function loadItems() {
+  const list = document.getElementById("itemsList");
+  const select = document.getElementById("itemSelect");
+
+  list.textContent = "Loading inventory...";
+  select.replaceChildren();
+
+  try {
+    const data = await apiRequest("/items");
+    const items = Array.isArray(data) ? data : data?.items || [];
+
+    list.replaceChildren();
+
+    if (!items.length) {
+      list.textContent = "No equipment found.";
+      return;
+    }
+
+    for (const item of items) {
+      list.appendChild(makeItemCard(item));
+
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.name || "Equipment #" + item.id;
+      select.appendChild(option);
+    }
+  } catch (error) {
+    list.textContent = "Unable to load inventory: " + error.message;
+  }
+}
+
+async function createReservation() {
+  if (!token) {
+    showMessage("reservationMessage", "Please sign in first.", "error");
+    return;
+  }
+
+  const itemId = Number(document.getElementById("itemSelect").value);
+  const startDate = document.getElementById("startDate").value;
+  const endDate = document.getElementById("endDate").value;
+
+  if (!itemId || !startDate || !endDate) {
+    showMessage("reservationMessage", "Complete all booking fields.", "error");
+    return;
+  }
+
+  if (endDate <= startDate) {
+    showMessage(
+      "reservationMessage",
+      "End date must be after start date.",
+      "error"
+    );
+    return;
+  }
+
+  const button = document.getElementById("reserveButton");
+  button.disabled = true;
+
+  try {
+    const reservation = await apiRequest("/reservations", {
+      method: "POST",
+      body: JSON.stringify({
+        item_id: itemId,
+        start_date: startDate,
+        end_date: endDate
+      })
+    });
+
+    showMessage(
+      "reservationMessage",
+      "Reservation #" + reservation.id + " created successfully!",
+      "success"
+    );
+
+    await loadReservations();
+  } catch (error) {
+    let message = error.message;
+
+    if (error.status === 409) {
+      message = "This equipment is already reserved for those dates.";
+    } else if (error.status === 403) {
+      message = "Your account does not have permission to create reservations.";
+    } else if (error.status === 401) {
+      message = "Your session is missing, invalid, or expired. Sign in again.";
+    }
+
+    showMessage("reservationMessage", message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadReservations() {
+  const list = document.getElementById("reservationsList");
+
+  if (!token) {
+    list.textContent = "Sign in to view reservations.";
+    return;
+  }
+
+  list.textContent = "Loading reservations...";
+
+  try {
+    const data = await apiRequest("/reservations/me");
+    const reservations = Array.isArray(data)
+      ? data
+      : data?.reservations || [];
+
+    list.replaceChildren();
+
+    if (!reservations.length) {
+      list.textContent = "No reservations yet.";
+      return;
+    }
+
+    for (const reservation of reservations) {
+      const card = document.createElement("div");
+      card.className = "booking";
+
+      const title = document.createElement("strong");
+      title.textContent = "Reservation #" + reservation.id;
+
+      const details = document.createElement("small");
+      details.textContent =
+        "Equipment #" + reservation.item_id +
+        " | " + reservation.start_date +
+        " to " + reservation.end_date +
+        " | " + reservation.status;
+
+      card.append(title, details);
+      list.appendChild(card);
+    }
+  } catch (error) {
+    list.textContent = "Unable to load reservations: " + error.message;
+  }
+}
+
+loadItems();
+</script>
+</body>
+</html>

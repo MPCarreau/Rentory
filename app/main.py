@@ -5,7 +5,19 @@ from pydantic import BaseModel, Field
 from app import auth, repository, service
 from app.database import connect
 
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+
+
 app = FastAPI(title="Rentory", version="0.2.0", description="Milestone 2: authentication and concurrency-safe rental bookings")
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+app.mount(
+    "/frontend",
+    StaticFiles(directory=BASE_DIR / "frontend"),
+    name="frontend"
+)
 
 
 class LoginRequest(BaseModel):
@@ -67,3 +79,7 @@ def reserve(body: ReservationRequest, user=Security(auth.current_user, scopes=["
 def my_reservations(user=Security(auth.current_user, scopes=["reservations:read"])):
     with connect() as conn:
         return repository.user_reservations(conn, user["id"])
+
+@app.get("/demo", include_in_schema=False)
+def demo_frontend():
+    return FileResponse(BASE_DIR / "frontend" / "index.html")
