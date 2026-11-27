@@ -69,6 +69,12 @@
       <label for="endDate">End date</label>
       <input id="endDate" type="date">
 
+      <label for="notes">Rental notes (optional)</label>
+      <textarea id="notes" maxlength="500" rows="3"
+        placeholder="Enter any special rental instructions"
+        style="width: 100%; box-sizing: border-box; font: inherit; padding: 10px; resize: vertical;"></textarea>
+      <small>Maximum 500 characters.</small>
+
       <button id="reserveButton" onclick="createReservation()">
         Reserve Equipment
       </button>
@@ -80,6 +86,7 @@
       <div class="row">
         <h2>My Reservations</h2>
         <button class="secondary" onclick="loadReservations()">Refresh</button>
+        
       </div>
       <p>Bookings associated with your account.</p>
       <div id="reservationsList" class="empty">Sign in to view reservations.</div>
@@ -99,7 +106,7 @@
   </div>
 </main>
 
-<footer>Rentory — SOEN 387 | API v0.3.0</footer>
+<footer>Rentory — SOEN 387 | API v0.4.0</footer>
 
 <script>
 let token = "";
@@ -210,6 +217,8 @@ async function login() {
 function logout() {
   token = "";
   currentEmail = "";
+  // Clear private rental instructions when signing out.
+  document.getElementById("notes").value = "";
   document.getElementById("loginForm").hidden = false;
   document.getElementById("signedIn").hidden = true;
   document.getElementById("accountStatus").textContent = "Not signed in";
@@ -274,6 +283,7 @@ async function createReservation() {
   const itemId = Number(document.getElementById("itemSelect").value);
   const startDate = document.getElementById("startDate").value;
   const endDate = document.getElementById("endDate").value;
+  const notes = document.getElementById("notes").value;
 
   if (!itemId || !startDate || !endDate) {
     showMessage("reservationMessage", "Complete all booking fields.", "error");
@@ -289,6 +299,12 @@ async function createReservation() {
     return;
   }
 
+  // Validate optional notes before creating a pending operation.
+  if ([...notes].length > 500 || notes.includes("\u0000")) {
+    showMessage("reservationMessage", "Notes must contain at most 500 characters and no null characters.", "error");
+    return;
+  }
+
   const button = document.getElementById("reserveButton");
   if (button.disabled) return;
   button.disabled = true;
@@ -299,11 +315,28 @@ async function createReservation() {
     start_date: startDate,
     end_date: endDate
   };
-  const operation = JSON.stringify([currentEmail, payload]);
+  // Omit blank notes to preserve the original request and storage key.
+  if (notes !== "") {
+    payload.notes = notes;
+  }
+
+  // Hash operations containing notes so private instructions are not
+  // stored directly in localStorage. Preserve legacy keys without notes.
+  let operation = JSON.stringify([currentEmail, payload]);
   const requestToken = token;
   let pending = null;
 
   try {
+    if (notes !== "") {
+      const digest = await crypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(operation)
+      );
+      operation = "notes:" + Array.from(new Uint8Array(digest),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+    }
+    // Do not submit if the account changed while hashing the operation.
+    if (token !== requestToken) return;
+
     // Generate a key only for a new operation, not for every retry.
     pending = getPendingReservation(operation);
 
@@ -378,7 +411,7 @@ async function createReservation() {
     } else if (!pending || error.name === "QuotaExceededError" || error.name === "SecurityError") {
       message = "Unable to manage the stored booking key. Check browser storage settings and My Reservations before retrying.";
     } else if (!error.status || error.status >= 500) {
-      message = "Booking outcome uncertain. Retry with the same equipment and dates to reuse the booking key.";
+      message = "Booking outcome uncertain. Retry with the same equipment, dates and notes to reuse the booking key.";
     }
 
     showMessage("reservationMessage", message, "error");
@@ -395,10 +428,12 @@ async function loadReservations() {
     return;
   }
 
+  const requestToken = token;
   list.textContent = "Loading reservations...";
 
   try {
     const data = await apiRequest("/reservations/me");
+    if (token !== requestToken) return;
     const reservations = Array.isArray(data)
       ? data
       : data?.reservations || [];
@@ -425,9 +460,19 @@ async function loadReservations() {
         " | " + reservation.status;
 
       card.append(title, details);
+
+      // Render notes as plain text to prevent HTML injection.
+      if (typeof reservation.notes === "string") {
+        const note = document.createElement("small");
+        note.textContent = "Notes: " + reservation.notes;
+        note.style.whiteSpace = "pre-wrap";
+        note.style.overflowWrap = "anywhere";
+        card.appendChild(note);
+      }
       list.appendChild(card);
     }
   } catch (error) {
+    if (token !== requestToken) return;
     list.textContent = "Unable to load reservations: " + error.message;
   }
 }

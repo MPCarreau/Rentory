@@ -60,41 +60,53 @@ def confirmed_reservations(conn, item_id):
     ]
 
 
-def create_reservation(conn, user_id, item_id, start_date, end_date):
-    # Insert a reservation within the caller's transaction.
+def create_reservation(
+    conn, user_id, item_id, start_date, end_date, notes=None
+):
+    # Insert a new reservation into the database.
+    # The optional notes field defaults to NULL when not provided.
     row = conn.execute(
-        """INSERT INTO reservations
-           (user_id, item_id, start_date, end_date)
-           VALUES (%s, %s, %s, %s)
-           RETURNING id, user_id, item_id,
-                     start_date, end_date, status""",
-        (user_id, item_id, start_date, end_date),
+        """
+        INSERT INTO reservations (
+            user_id, item_id, start_date, end_date, notes
+        )
+        VALUES (%s, %s, %s, %s, %s)
+        RETURNING id, user_id, item_id,
+                  start_date, end_date, status, notes
+        """,
+        (user_id, item_id, start_date, end_date, notes)
     ).fetchone()
 
+    # Convert the returned database row into a dictionary.
     return dict(zip(
         ("id", "user_id", "item_id",
-         "start_date", "end_date", "status"),
+         "start_date", "end_date", "status", "notes"),
         row
     ))
 
-
 def user_reservations(conn, user_id):
-    # Restrict retrieved reservations to the specified user.
+
+    # Retrieve only reservations belonging to the authenticated user.
+    # Filtering by user_id prevents access to other users' reservations.
     rows = conn.execute(
-        """SELECT id, user_id, item_id,
-                  start_date, end_date, status
-           FROM reservations
-           WHERE user_id = %s
-           ORDER BY id""",
-        (user_id,),
+        """
+        SELECT id, user_id, item_id,
+               start_date, end_date, status, notes
+        FROM reservations
+        WHERE user_id = %s
+        ORDER BY id
+        """,
+        (user_id,)
     ).fetchall()
 
+    # Define the field names corresponding to the selected columns.
     fields = (
         "id", "user_id", "item_id",
-        "start_date", "end_date", "status"
+        "start_date", "end_date", "status", "notes"
     )
 
-    return [dict(zip(fields, r)) for r in rows]
+    # Convert each database row into a reservation dictionary.
+    return [dict(zip(fields, row)) for row in rows]
 
 
 # --------------------------------------------------

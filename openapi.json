@@ -3,7 +3,7 @@
   "info": {
     "title": "Rentory",
     "description": "Authentication and concurrency-safe, idempotent rental bookings",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
     "/health": {
@@ -88,7 +88,7 @@
       "post": {
         "summary": "Reserve",
         "operationId": "reserve_reservations_post",
-        "description": "Requires the reservations:write permission. Reservation creation requires an idempotency key scoped to the authenticated user. Successful idempotency records remain valid for 24 hours from the time the response is stored. During this period, repeating the same request with the same key returns the original stored response. Reusing an unexpired key with different valid reservation parameters returns 422. After 24 hours, the key expires and may be registered for a new operation. Replaying a response does not extend the retention period. Failed reservation attempts are rolled back and do not consume the key. Expiration does not delete or cancel existing reservations.",
+        "description": "Requires the reservations:write permission. Reservation creation requires an idempotency key scoped to the authenticated user. Successful idempotency records remain valid for 24 hours from the time the response is stored. During this period, repeating the same request with the same key returns the original stored response. Reusing an unexpired key with different valid reservation parameters returns 422. After 24 hours, the key expires and may be registered for a new operation. Replaying a response does not extend the retention period. Failed reservation attempts are rolled back and do not consume the key. Expiration does not delete or cancel existing reservations. Optional notes are limited to 500 characters. Omitted notes and explicit null are equivalent for idempotency; different non-null notes constitute different reservation parameters. Previously stored responses may omit notes.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -319,6 +319,13 @@
             "type": "string",
             "format": "date",
             "title": "End Date"
+          },
+          "notes": {
+            "type": ["string", "null"],
+            "maxLength": 500,
+            "default": null,
+            "title": "Notes",
+            "description": "Optional rental instructions. Omission and null both mean no notes."
           }
         },
         "type": "object",
@@ -352,6 +359,13 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "notes": {
+            "type": ["string", "null"],
+            "maxLength": 500,
+            "default": null,
+            "title": "Notes",
+            "description": "Optional rental instructions. Omission and null both mean no notes."
           }
         },
         "type": "object",

@@ -5,7 +5,7 @@ import json
 from fastapi import FastAPI, HTTPException, Security, Header
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import auth, repository, service
 from app.database import connect
@@ -14,7 +14,7 @@ from app.database import connect
 # Initialize the FastAPI application.
 app = FastAPI(
     title="Rentory",
-    version="0.3.0",
+    version="0.4.0",
     description="Authentication and concurrency-safe, idempotent rental bookings"
 )
 
@@ -62,18 +62,30 @@ class LoginRequest(BaseModel):
 
 
 class ReservationRequest(BaseModel):
+    """Define the data required to create a reservation."""
+
     item_id: int
     start_date: date
     end_date: date
 
+    # Optional rental instructions, limited to 500 characters.
+    # Existing clients can omit this field.
+    notes: str | None = Field(default=None, max_length=500)
+
 
 class ReservationResponse(BaseModel):
+    """Define the data returned for a reservation."""
+
     id: int
     user_id: int
     item_id: int
     start_date: date
     end_date: date
     status: str
+
+    # Allow older reservations and stored idempotency
+    # responses to omit the notes field.
+    notes: str | None = Field(default=None, max_length=500)
 
 
 # --------------------------------------------------
@@ -135,77 +147,63 @@ def items():
 @app.post(
     "/reservations",
     status_code=201,
-    response_model=ReservationResponse
+    response_model=ReservationResponse,
+    response_model_exclude_none=True
 )
 def reserve(
     body: ReservationRequest,
-
-    # Extract the idempotency key.
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key"
     ),
-
-    # Authenticate the caller and require write permission
-    # at the API layer.
     user=Security(
         auth.current_user,
         scopes=["reservations:write"]
     )
 ):
+    """Create a reservation for the authenticated user."""
+
     try:
-
-        # Open a database transaction.
+        # Open a database transaction and delegate
+        # reservation creation to the service layer.
         with connect() as conn:
-
-            # Pass the complete authenticated identity.
-            # The service independently verifies permissions
-            # before executing the reservation workflow.
             return service.reserve(
                 conn,
                 user,
                 body.item_id,
                 body.start_date,
                 body.end_date,
-                idempotency_key
+                idempotency_key,
+                body.notes
             )
 
-    # Translate service-layer authorization failures.
+    # Translate service exceptions into appropriate HTTP errors.
     except service.InsufficientScope:
-
         raise HTTPException(
             status_code=403,
             detail="insufficient_scope"
         )
 
-    # Translate business exceptions into HTTP responses.
-    # Exceptions are handled outside the transaction
-    # so unsuccessful operations trigger rollback.
-
     except service.ItemNotFound:
-
         raise HTTPException(
             status_code=404,
             detail="item_not_found"
         )
 
     except service.ItemUnavailable:
-
         raise HTTPException(
             status_code=409,
             detail="item_unavailable"
         )
 
     except service.IdempotencyKeyReuse:
-
         raise HTTPException(
             status_code=422,
             detail="idempotency_key_reuse"
         )
 
+    # Translate domain validation errors into HTTP 422 responses.
     except ValueError as exc:
-
-        # Translate domain validation failures.
         if str(exc) == "Idempotency key is required":
             detail = "idempotency_key_required"
 
@@ -220,41 +218,35 @@ def reserve(
             detail=detail
         )
 
-
 # --------------------------------------------------
 # Retrieve personal reservations
 # --------------------------------------------------
 
 @app.get(
     "/reservations/me",
-    response_model=list[ReservationResponse]
+    response_model=list[ReservationResponse],
+    response_model_exclude_none=True
 )
 def my_reservations(
-
-    # Authenticate the caller and require read permission
-    # at the API layer.
     user=Security(
         auth.current_user,
         scopes=["reservations:read"]
     )
 ):
+    """Retrieve reservations belonging to the authenticated user."""
+
     try:
-
+        # Delegate retrieval and authorization
+        # to the service layer.
         with connect() as conn:
+            return service.my_reservations(conn, user)
 
-            # Delegate authorization and personal
-            # reservation retrieval to the service layer.
-            return service.my_reservations(
-                conn, user
-            )
-
+    # Reject users without reservation read permissions.
     except service.InsufficientScope:
-
         raise HTTPException(
             status_code=403,
             detail="insufficient_scope"
         )
-
 
 # --------------------------------------------------
 # Frontend

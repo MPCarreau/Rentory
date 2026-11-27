@@ -28,31 +28,32 @@ def require_scope(user, required_scope):
 
 
 def reserve(
-    conn,
-    user,
-    item_id,
-    start_date,
-    end_date,
-    idempotency_key
+    conn, user, item_id, start_date, end_date,
+    idempotency_key, notes=None
 ):
-    """Create a reservation and schedule its notification atomically."""
+    """Create a concurrency-safe and idempotent reservation."""
 
-    # 1. Verify authorization.
+    # Ensure the authenticated user has permission
+    # to create reservations.
     require_scope(user, "reservations:write")
 
     user_id = user["id"]
 
-    # 2. Validate the request.
+    # Validate the request using the domain layer.
     domain.validate_idempotency_key(idempotency_key)
     domain.validate_dates(start_date, end_date)
+    domain.validate_notes(notes)
 
+    # Generate a hash of the reservation parameters.
+    # Requests without notes retain their original hash.
     request_hash = domain.reservation_request_hash(
         item_id,
         start_date,
-        end_date
+        end_date,
+        notes
     )
 
-    # 3. Register the idempotency key.
+    # Attempt to register the idempotency key.
     registered = repository.register_idempotency_key(
         conn,
         user_id,
@@ -60,7 +61,8 @@ def reserve(
         request_hash
     )
 
-    # 4. Replay an existing successful request.
+    # If the key already exists, determine whether
+    # this request is a valid retry.
     if not registered:
 
         record = repository.get_idempotency_record(
@@ -69,24 +71,29 @@ def reserve(
             idempotency_key
         )
 
+        # Reject reuse of the same key with different parameters.
         if not domain.matches_original_request(
             record["request_hash"],
             request_hash
         ):
             raise IdempotencyKeyReuse()
 
+        # Return the original response without creating
+        # another reservation or notification.
         return record["response_body"]
 
-    # 5. Lock the item to prevent concurrent double-booking.
+    # Acquire a pessimistic row lock on the requested item.
+    # Concurrent requests must wait until the transaction ends.
     if repository.lock_item(conn, item_id) is None:
         raise ItemNotFound()
 
-    # 6. Verify availability.
+    # Retrieve existing confirmed reservations for the item.
     reservations = repository.confirmed_reservations(
         conn,
         item_id
     )
 
+    # Prevent overlapping reservations.
     if not domain.validate_availability(
         start_date,
         end_date,
@@ -94,22 +101,23 @@ def reserve(
     ):
         raise ItemUnavailable()
 
-    # 7. Create the reservation.
+    # Create the reservation, including optional notes.
     response = repository.create_reservation(
         conn,
         user_id,
         item_id,
         start_date,
-        end_date
+        end_date,
+        notes
     )
 
-    # 8. Retrieve the authenticated user's email.
+    # Retrieve the customer's email address for notification.
     customer_email = repository.find_user_email(
         conn,
         user_id
     )
 
-    # 9. Prepare the notification payload.
+    # Prepare the notification payload.
     notification_payload = {
         "reservation_id": response["id"],
         "customer_email": customer_email,
@@ -118,16 +126,16 @@ def reserve(
         "end_date": end_date.isoformat()
     }
 
-    # 10. Store the notification task in the outbox.
-    # This occurs within the same database transaction
-    # as reservation creation.
+    # Store the notification in the transactional outbox.
+    # The reservation and notification event are committed
+    # together in the same database transaction.
     repository.create_outbox_event(
         conn,
         response["id"],
         notification_payload
     )
 
-    # 11. Save the successful idempotent response.
+    # Store the successful response for future idempotent retries.
     repository.save_idempotency_response(
         conn,
         user_id,
@@ -135,7 +143,6 @@ def reserve(
         response
     )
 
-    # 12. Return without contacting the foreign service.
     return response
 
 
