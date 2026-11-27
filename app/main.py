@@ -4,11 +4,16 @@ import json
 
 from fastapi import FastAPI, HTTPException, Security, Header
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app import auth, repository, service
 from app.database import connect
+
+import uuid
+from fastapi import Request
+from app.logging_config import configure_logging
+import psycopg
 
 
 # Initialize the FastAPI application.
@@ -17,6 +22,51 @@ app = FastAPI(
     version="0.4.0",
     description="Authentication and concurrency-safe, idempotent rental bookings"
 )
+
+# Initialize the structured application logger.
+logger = configure_logging()
+
+
+@app.middleware("http")
+async def correlation_middleware(request: Request, call_next):
+    """Associate incoming HTTP requests with a correlation identifier."""
+
+    # Generate a unique identifier for the incoming request.
+    correlation_id = str(uuid.uuid4())
+
+    # Make the identifier available throughout the request.
+    request.state.correlation_id = correlation_id
+
+    # Associate related log entries with the same identifier.
+    log_context = {"correlation_id": correlation_id}
+
+    logger.info(
+        "Request received: " + request.method,
+        extra=log_context
+    )
+
+    try:
+        # Pass the request to the appropriate API endpoint.
+        response = await call_next(request)
+
+    except Exception:
+        # Record unexpected failures without logging sensitive details.
+        logger.error(
+            "Request failed unexpectedly",
+            extra=log_context
+        )
+        raise
+
+    # Return the correlation identifier to the client.
+    response.headers["X-Correlation-ID"] = correlation_id
+
+    # Record the outcome using the same correlation identifier.
+    logger.info(
+        f"Request completed: HTTP {response.status_code}",
+        extra=log_context
+    )
+
+    return response
 
 # Locate the root directory of the project.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -100,6 +150,34 @@ def health():
         conn.execute("SELECT 1")
 
     return {"status": "ok"}
+
+@app.get("/health/live")
+def liveness():
+    """Determine whether the application is running."""
+
+    # Confirm that the application can respond to HTTP requests.
+    # Do not check external dependencies.
+    return {"status": "alive"}
+
+@app.get("/health/ready")
+def readiness():
+    """Determine whether the application is ready to serve requests."""
+
+    try:
+        # Verify that PostgreSQL is reachable and responsive.
+        with connect() as conn:
+            conn.execute("SELECT 1")
+
+        # The application and its database are available.
+        return {"status": "ready"}
+
+    except psycopg.Error:
+        # Return HTTP 503 when the database is unavailable.
+        # Do not expose internal database errors to the caller.
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready"}
+        )
 
 
 # --------------------------------------------------
