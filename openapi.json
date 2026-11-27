@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Rentory",
-    "description": "Milestone 2: authentication and concurrency-safe rental bookings",
-    "version": "0.2.0"
+    "description": "Authentication and concurrency-safe, idempotent rental bookings",
+    "version": "0.3.0"
   },
   "paths": {
     "/health": {
@@ -45,6 +45,16 @@
               }
             }
           },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -78,6 +88,21 @@
       "post": {
         "summary": "Reserve",
         "operationId": "reserve_reservations_post",
+        "description": "Requires the reservations:write permission. Reservation creation requires an idempotency key scoped to the authenticated user. Successful idempotency records remain valid for 24 hours from the time the response is stored. During this period, repeating the same request with the same key returns the original stored response. Reusing an unexpired key with different valid reservation parameters returns 422. After 24 hours, the key expires and may be registered for a new operation. Replaying a response does not extend the retention period. Failed reservation attempts are rolled back and do not consume the key. Expiration does not delete or cancel existing reservations.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated key identifying one reservation operation. Reuse the same key when retrying the same request within the 24-hour retention period. Generate a new key for a new reservation operation. After expiration, replay of the original response is no longer guaranteed.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "\\S"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -90,7 +115,7 @@
         },
         "responses": {
           "201": {
-            "description": "Reservation created successfully",
+            "description": "Reservation created successfully or original successful response replayed for an identical idempotent request",
             "content": {
               "application/json": {
                 "schema": {
@@ -119,8 +144,18 @@
               }
             }
           },
+          "404": {
+            "description": "Requested item does not exist. Error code: item_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "Item unavailable for the requested dates",
+            "description": "Item unavailable for the requested dates. Error code: item_unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -130,11 +165,44 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Invalid request body, invalid rental dates, missing idempotency key, invalid idempotency key, or reuse of a successful key with different reservation parameters. The client must correct the request before retrying.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/APIError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                },
+                "examples": {
+                  "missing_key": {
+                    "summary": "Missing idempotency key",
+                    "value": {
+                      "detail": "idempotency_key_required"
+                    }
+                  },
+                  "invalid_key": {
+                    "summary": "Invalid idempotency key",
+                    "value": {
+                      "detail": "invalid_idempotency_key"
+                    }
+                  },
+                  "key_reuse": {
+                    "summary": "Key reused with different reservation parameters",
+                    "value": {
+                      "detail": "idempotency_key_reuse"
+                    }
+                  },
+                  "invalid_dates": {
+                    "summary": "Invalid rental period",
+                    "value": {
+                      "detail": "end_date must be after start_date"
+                    }
+                  }
                 }
               }
             }
@@ -144,15 +212,14 @@
           {
             "HTTPBearer": []
           }
-        ],
-        "description": "Requires the reservations:write permission."
+        ]
       }
     },
     "/reservations/me": {
       "get": {
         "summary": "My Reservations",
         "operationId": "my_reservations_reservations_me_get",
-        "description": "Requires the reservations:read permission.",
+        "description": "Requires the reservations:read permission. Returns only reservations belonging to the authenticated user.",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -219,6 +286,7 @@
           }
         },
         "type": "object",
+        "required": ["detail"],
         "title": "HTTPValidationError"
       },
       "LoginRequest": {

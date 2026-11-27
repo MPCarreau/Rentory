@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -91,7 +90,7 @@
       <p>
         Rentory is a SOEN 387 project demonstrating REST API design,
         JWT authentication, PostgreSQL persistence, layered architecture,
-        and concurrency-safe equipment reservations.
+        and concurrency-safe, idempotent equipment reservations.
       </p>
       <span class="tag">OpenAPI 3.1</span>
       <span class="tag">FastAPI</span>
@@ -100,11 +99,40 @@
   </div>
 </main>
 
-<footer>Rentory — SOEN 387 Milestone 2</footer>
+<footer>Rentory — SOEN 387 | API v0.3.0</footer>
 
 <script>
 let token = "";
 let currentEmail = "";
+
+// Keep unresolved reservation operations separate by account and payload.
+// Retain their keys after uncertain failures so retries cannot double-book.
+const KEY_TTL_MS = 24 * 60 * 60 * 1000;
+const STORAGE_PREFIX = "rentory.pending.v1:";
+
+// Store only the operation identity, UUID and creation timestamp.
+// Never store passwords or authentication tokens here.
+function pendingStorageKey(operation) {
+  return STORAGE_PREFIX + operation;
+}
+
+function getPendingReservation(operation) {
+  const raw = localStorage.getItem(pendingStorageKey(operation));
+  if (raw === null) return null;
+  const record = JSON.parse(raw);
+  if (typeof record?.key !== "string" ||
+      !Number.isFinite(record.createdAt)) {
+    throw new Error("Invalid stored booking record. Check your reservations first.");
+  }
+  return record;
+}
+
+function clearPendingReservation(operation, key) {
+  // Avoid removing a newer operation's record.
+  if (getPendingReservation(operation)?.key === key) {
+    localStorage.removeItem(pendingStorageKey(operation));
+  }
+}
 
 function showMessage(elementId, message, type = "") {
   const element = document.getElementById(elementId);
@@ -262,17 +290,56 @@ async function createReservation() {
   }
 
   const button = document.getElementById("reserveButton");
+  if (button.disabled) return;
   button.disabled = true;
 
+  // Identify the logical operation by account and reservation parameters.
+  const payload = {
+    item_id: itemId,
+    start_date: startDate,
+    end_date: endDate
+  };
+  const operation = JSON.stringify([currentEmail, payload]);
+  const requestToken = token;
+  let pending = null;
+
   try {
+    // Generate a key only for a new operation, not for every retry.
+    pending = getPendingReservation(operation);
+
+    // An expired unresolved request may already have succeeded.
+    // Require explicit confirmation before replacing its key.
+    if (pending && Date.now() - pending.createdAt >= KEY_TTL_MS) {
+      if (!window.confirm(
+        "The previous booking attempt is over 24 hours old. " +
+        "Check My Reservations before proceeding. Start a new operation?"
+      )) return;
+      pending = null;
+    }
+
+    if (!pending) {
+      pending = { key: crypto.randomUUID(), createdAt: Date.now() };
+      // Persist before sending: if storage fails, do not submit.
+      localStorage.setItem(pendingStorageKey(operation), JSON.stringify(pending));
+    }
+
     const reservation = await apiRequest("/reservations", {
       method: "POST",
-      body: JSON.stringify({
-        item_id: itemId,
-        start_date: startDate,
-        end_date: endDate
-      })
+      headers: {
+        "Idempotency-Key": pending.key
+      },
+      body: JSON.stringify(payload)
     });
+
+    // An unreadable success response may mean the booking committed.
+    // Keep the key until a valid reservation response is received.
+    if (!Number.isInteger(reservation?.id)) {
+      throw new Error("Unable to read the reservation response.");
+    }
+
+    // The operation completed; a future booking needs a new key.
+    clearPendingReservation(operation, pending.key);
+    if (token !== requestToken) return;
 
     showMessage(
       "reservationMessage",
@@ -284,12 +351,34 @@ async function createReservation() {
   } catch (error) {
     let message = error.message;
 
+    // Clear keys after definitive booking rejections. Keep keys after
+    // authentication failures, network errors and server failures.
+    if (pending && [400, 404, 409, 422].includes(error.status)) {
+      try {
+        clearPendingReservation(operation, pending.key);
+      } catch {
+        // Storage failure must not hide the original HTTP error.
+      }
+    }
+
+    // Do not display an old account's booking result after sign-out.
+    if (token !== requestToken) return;
+
     if (error.status === 409) {
       message = "This equipment is already reserved for those dates.";
     } else if (error.status === 403) {
       message = "Your account does not have permission to create reservations.";
     } else if (error.status === 401) {
-      message = "Your session is missing, invalid, or expired. Sign in again.";
+      message = "Your session is missing, invalid, or expired. Sign in again and retry the same booking.";
+    } else if (error.message === "idempotency_key_reuse") {
+      message = "This booking key was used with different details. Check your reservations before trying again.";
+    } else if (error.message === "idempotency_key_required" ||
+               error.message === "invalid_idempotency_key") {
+      message = "The booking key is missing or invalid. Please try again.";
+    } else if (!pending || error.name === "QuotaExceededError" || error.name === "SecurityError") {
+      message = "Unable to manage the stored booking key. Check browser storage settings and My Reservations before retrying.";
+    } else if (!error.status || error.status >= 500) {
+      message = "Booking outcome uncertain. Retry with the same equipment and dates to reuse the booking key.";
     }
 
     showMessage("reservationMessage", message, "error");

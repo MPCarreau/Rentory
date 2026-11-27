@@ -1,4 +1,3 @@
-
 """
 Rentory - OpenAPI Contract Conformance Tests
 
@@ -198,11 +197,22 @@ def login(email, password):
 # 4. Reservation Test Data
 # --------------------------------------------------
 
+def reservation_headers(headers):
+    """Generate and validate a fresh key for an independent booking."""
+    key = str(uuid.uuid4())
+    parameters = get_operation("/reservations", "post")["parameters"]
+    parameter = next(p for p in parameters if p["in"] == "header"
+                     and p["name"].lower() == "idempotency-key")
+    assert parameter["required"] is True
+    validate_schema(parameter["schema"], key)
+    return {**headers, "Idempotency-Key": key}
+
+
 def unique_dates():
     """
-    Generate a unique future date range.
+    Generate a randomized future date range.
 
-    This prevents previous test reservations from
+    This reduces the chance of previous test reservations
     interfering with the current test.
     """
 
@@ -352,7 +362,7 @@ def test_insufficient_scope_contract():
 
     response = requests.post(
         f"{BASE}/reservations",
-        headers=headers,
+        headers=reservation_headers(headers),
         json=body,
         timeout=10
     )
@@ -387,7 +397,7 @@ def test_create_reservation_contract():
 
     response = requests.post(
         f"{BASE}/reservations",
-        headers=headers,
+        headers=reservation_headers(headers),
         json=body,
         timeout=10
     )
@@ -426,7 +436,7 @@ def test_booking_conflict_contract():
     # First booking should succeed.
     first = requests.post(
         f"{BASE}/reservations",
-        headers=headers,
+        headers=reservation_headers(headers),
         json=body,
         timeout=10
     )
@@ -439,10 +449,10 @@ def test_booking_conflict_contract():
         first
     )
 
-    # Second booking overlaps the first.
+    # Second booking overlaps the first and uses a different key.
     second = requests.post(
         f"{BASE}/reservations",
-        headers=headers,
+        headers=reservation_headers(headers),
         json=body,
         timeout=10
     )
