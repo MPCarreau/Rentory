@@ -1,3 +1,4 @@
+
 """Integration tests for user isolation and per-user idempotency."""
 
 import uuid
@@ -14,13 +15,17 @@ load_dotenv()
 BASE = "http://127.0.0.1:8000"
 
 
-#The cross-user isolation test verifies that users cannot access or interfere with other users' reservations.
+# The cross-user isolation test verifies that users cannot
+# access or interfere with other users' reservations.
 
-#Data isolation: Users can retrieve only their own reservations.
+# Data isolation: Users can retrieve only their own reservations.
 
-#Idempotency isolation: Different users can use the same idempotency key without interfering with each other's operations.
+# Idempotency isolation: Different users can use the same
+# idempotency key without interfering with each other's operations.
 
-#Response isolation: A user cannot retrieve another user's cached reservation response by reusing their idempotency key.
+# Response isolation: A user cannot retrieve another user's
+# cached reservation response by reusing their idempotency key.
+
 
 # --------------------------------------------------
 # Test helpers
@@ -59,14 +64,16 @@ def login_users():
     return first_user, second_user
 
 
-def unique_bodies():
+def unique_bodies(isolated_item):
+    """
+    Generate two non-overlapping rental periods
+    for isolated test equipment.
+    """
 
-    # Generate two non-overlapping rental periods.
-    offset = uuid.uuid4().int % 100000
-    start = date(2030, 1, 1) + timedelta(days=offset)
+    start = date.today() + timedelta(days=30)
 
     first_body = {
-        "item_id": 1,
+        "item_id": isolated_item,
         "start_date": start.isoformat(),
         "end_date": (
             start + timedelta(days=2)
@@ -74,7 +81,7 @@ def unique_bodies():
     }
 
     second_body = {
-        "item_id": 1,
+        "item_id": isolated_item,
         "start_date": (
             start + timedelta(days=2)
         ).isoformat(),
@@ -116,10 +123,10 @@ def get_reservations(headers):
 # 1. Personal reservation isolation
 # --------------------------------------------------
 
-def test_cross_user_reservation_isolation():
+def test_cross_user_reservation_isolation(isolated_item):
 
     first_user, second_user = login_users()
-    first_body, second_body = unique_bodies()
+    first_body, second_body = unique_bodies(isolated_item)
 
     # Each user creates their own reservation.
     first = reserve(
@@ -185,10 +192,10 @@ def test_cross_user_reservation_isolation():
 # 2. Per-user idempotency keys
 # --------------------------------------------------
 
-def test_idempotency_key_isolation():
+def test_idempotency_key_isolation(isolated_item):
 
     first_user, second_user = login_users()
-    first_body, second_body = unique_bodies()
+    first_body, second_body = unique_bodies(isolated_item)
 
     # Both users intentionally use the same key.
     shared_key = str(uuid.uuid4())
@@ -239,10 +246,10 @@ def test_idempotency_key_isolation():
 # 3. Reject cross-user response replay
 # --------------------------------------------------
 
-def test_cross_user_replay_rejected():
+def test_cross_user_replay_rejected(isolated_item):
 
     first_user, second_user = login_users()
-    first_body, _ = unique_bodies()
+    first_body, _ = unique_bodies(isolated_item)
 
     shared_key = str(uuid.uuid4())
 

@@ -1,4 +1,4 @@
-"""Apply ordered database migrations and create demo users."""
+"""Apply ordered database migrations and create demo accounts."""
 
 import os
 import bcrypt
@@ -11,7 +11,7 @@ from app.database import connect
 load_dotenv()
 
 
-# Demo account configuration.
+# Demo customer account configuration.
 demo_users = [
     (
         os.environ["TEST_BOOKER_EMAIL"],
@@ -44,7 +44,7 @@ with connect() as conn:
             migration.read_text(encoding="utf-8")
         )
 
-    # Create demonstration accounts.
+    # Create demonstration customer accounts.
     for email, password, scopes in demo_users:
 
         password_hash = bcrypt.hashpw(
@@ -57,20 +57,58 @@ with connect() as conn:
             INSERT INTO users (
                 email,
                 password_hash,
-                scopes
+                scopes,
+                role,
+                company_id
             )
-            VALUES (%s, %s, %s)
+            VALUES (%s, %s, %s, 'customer', NULL)
             ON CONFLICT (email) DO NOTHING
             """,
             (email, password_hash, scopes)
         )
 
+    # Retrieve the default demonstration company.
+    company = conn.execute(
+        """
+        SELECT id
+        FROM companies
+        WHERE name = 'Rentory Demo Rentals'
+        ORDER BY id
+        LIMIT 1
+        """
+    ).fetchone()
+
+    if company is None:
+        raise RuntimeError("Default demo company not found")
+
+    company_id = company[0]
+
     # Create demonstration rental equipment.
     conn.execute(
         """
-        INSERT INTO items (id, name)
-        VALUES (1, 'Camera kit')
+        INSERT INTO items (
+            id,
+            name,
+            company_id,
+            active
+        )
+        VALUES (1, 'Camera kit', %s, TRUE)
         ON CONFLICT (id) DO NOTHING
+        """,
+        (company_id,)
+    )
+
+    # Synchronize the item ID sequence after inserting
+    # an item with an explicitly assigned ID.
+    conn.execute(
+        """
+        SELECT setval(
+            pg_get_serial_sequence('items', 'id'),
+            GREATEST(
+                (SELECT MAX(id) FROM items),
+                nextval(pg_get_serial_sequence('items', 'id'))
+            )
+        )
         """
     )
 

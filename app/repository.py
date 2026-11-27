@@ -8,14 +8,133 @@ import json
 # --------------------------------------------------
 
 def find_user_by_email(conn, email):
+    """Retrieve a user and their authentication information."""
+
     row = conn.execute(
-        """SELECT id, email, password_hash, scopes
-           FROM users WHERE email = %s""",
-        (email,),
+        """
+        SELECT id, email, password_hash, scopes,
+               role, company_id
+        FROM users
+        WHERE email = %s
+        """,
+        (email,)
     ).fetchone()
 
     return dict(zip(
-        ("id", "email", "password_hash", "scopes"), row
+        ("id", "email", "password_hash", "scopes",
+         "role", "company_id"),
+        row
+    )) if row else None
+
+
+def find_user_by_id(conn, user_id):
+    """Retrieve the current account role and company affiliation."""
+
+    row = conn.execute(
+        """
+        SELECT id, email, scopes, role, company_id
+        FROM users
+        WHERE id = %s
+        """,
+        (user_id,)
+    ).fetchone()
+
+    return dict(zip(
+        ("id", "email", "scopes", "role", "company_id"),
+        row
+    )) if row else None
+
+
+def create_user(
+    conn, email, password_hash, scopes,
+    role="customer", company_id=None
+):
+    """Create a customer or company administrator account."""
+
+    row = conn.execute(
+        """
+        INSERT INTO users (
+            email,
+            password_hash,
+            scopes,
+            role,
+            company_id
+        )
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id, email, role, company_id
+        """,
+        (email, password_hash, scopes, role, company_id)
+    ).fetchone()
+
+    # A missing row indicates that the email is already registered.
+    return dict(zip(
+        ("id", "email", "role", "company_id"),
+        row
+    )) if row else None
+
+
+def find_user_email(conn, user_id):
+    """Retrieve the email address of the reservation owner."""
+
+    row = conn.execute(
+        "SELECT email FROM users WHERE id = %s",
+        (user_id,)
+    ).fetchone()
+
+    return row[0] if row else None
+
+
+# --------------------------------------------------
+# Company operations
+# --------------------------------------------------
+
+def create_company(conn, name):
+    """Register a new rental company."""
+
+    row = conn.execute(
+        """
+        INSERT INTO companies (name)
+        VALUES (%s)
+        RETURNING id, name
+        """,
+        (name,)
+    ).fetchone()
+
+    return dict(zip(("id", "name"), row))
+
+
+def list_companies(conn):
+    """Retrieve all registered rental companies."""
+
+    rows = conn.execute(
+        """
+        SELECT id, name
+        FROM companies
+        ORDER BY id
+        """
+    ).fetchall()
+
+    return [
+        dict(zip(("id", "name"), row))
+        for row in rows
+    ]
+
+
+def find_company(conn, company_id):
+    """Retrieve a specific rental company."""
+
+    row = conn.execute(
+        """
+        SELECT id, name
+        FROM companies
+        WHERE id = %s
+        """,
+        (company_id,)
+    ).fetchone()
+
+    return dict(zip(
+        ("id", "name"), row
     )) if row else None
 
 
@@ -24,19 +143,132 @@ def find_user_by_email(conn, email):
 # --------------------------------------------------
 
 def list_items(conn):
+    """Retrieve active equipment across all companies."""
+
     rows = conn.execute(
-        "SELECT id, name FROM items ORDER BY id"
+        """
+        SELECT id, name
+        FROM items
+        WHERE active = TRUE
+        ORDER BY id
+        """
     ).fetchall()
 
-    return [{"id": r[0], "name": r[1]} for r in rows]
+    # Preserve the existing response structure
+    # for backward compatibility.
+    return [
+        {"id": row[0], "name": row[1]}
+        for row in rows
+    ]
+
+
+def list_company_items(conn, company_id):
+    """Retrieve a company's publicly available inventory."""
+
+    rows = conn.execute(
+        """
+        SELECT id, name, company_id, active
+        FROM items
+        WHERE company_id = %s
+          AND active = TRUE
+        ORDER BY id
+        """,
+        (company_id,)
+    ).fetchall()
+
+    fields = ("id", "name", "company_id", "active")
+
+    return [dict(zip(fields, row)) for row in rows]
+
+
+def list_admin_items(conn, company_id):
+    """Retrieve all inventory belonging to an administrator's company."""
+
+    # Include inactive equipment so administrators
+    # can manage and reactivate it.
+    rows = conn.execute(
+        """
+        SELECT id, name, company_id, active
+        FROM items
+        WHERE company_id = %s
+        ORDER BY id
+        """,
+        (company_id,)
+    ).fetchall()
+
+    fields = ("id", "name", "company_id", "active")
+
+    return [dict(zip(fields, row)) for row in rows]
+
+
+def create_item(conn, company_id, name):
+    """Add equipment to a company's inventory."""
+
+    row = conn.execute(
+        """
+        INSERT INTO items (
+            name,
+            company_id,
+            active
+        )
+        VALUES (%s, %s, TRUE)
+        RETURNING id, name, company_id, active
+        """,
+        (name, company_id)
+    ).fetchone()
+
+    return dict(zip(
+        ("id", "name", "company_id", "active"),
+        row
+    ))
+
+
+def update_item(
+    conn, company_id, item_id,
+    name=None, active=None
+):
+    """Modify equipment belonging to the specified company."""
+
+    # Filtering by company_id prevents administrators
+    # from modifying equipment owned by another company.
+    #
+    # COALESCE preserves existing values when a field
+    # has not been supplied.
+    #
+    # PostgreSQL acquires a row lock during the update,
+    # coordinating inventory changes with reservations.
+
+    row = conn.execute(
+        """
+        UPDATE items
+        SET name = COALESCE(%s, name),
+            active = COALESCE(%s, active)
+        WHERE id = %s
+          AND company_id = %s
+        RETURNING id, name, company_id, active
+        """,
+        (name, active, item_id, company_id)
+    ).fetchone()
+
+    return dict(zip(
+        ("id", "name", "company_id", "active"),
+        row
+    )) if row else None
 
 
 def lock_item(conn, item_id):
-    # Acquire a pessimistic row lock to prevent
-    # concurrent reservations of the same equipment.
+    """Acquire a pessimistic lock on an inventory item."""
+
+    # Lock the equipment row to coordinate reservation
+    # creation, cancellation and inventory modifications.
     return conn.execute(
-        "SELECT id FROM items WHERE id = %s FOR UPDATE",
-        (item_id,),
+        """
+        SELECT id, active, company_id
+        FROM items
+        WHERE id = %s
+        FOR UPDATE
+        """,
+        (item_id,)
     ).fetchone()
 
 
@@ -45,13 +277,17 @@ def lock_item(conn, item_id):
 # --------------------------------------------------
 
 def confirmed_reservations(conn, item_id):
-    # Retrieve confirmed reservations for domain-level
-    # availability and date overlap validation.
+    """Retrieve confirmed reservations for overlap validation."""
+
+    # Cancelled reservations do not affect availability.
     rows = conn.execute(
-        """SELECT start_date, end_date
-           FROM reservations
-           WHERE item_id = %s AND status = 'confirmed'""",
-        (item_id,),
+        """
+        SELECT start_date, end_date
+        FROM reservations
+        WHERE item_id = %s
+          AND status = 'confirmed'
+        """,
+        (item_id,)
     ).fetchall()
 
     return [
@@ -63,8 +299,8 @@ def confirmed_reservations(conn, item_id):
 def create_reservation(
     conn, user_id, item_id, start_date, end_date, notes=None
 ):
-    # Insert a new reservation into the database.
-    # The optional notes field defaults to NULL when not provided.
+    """Insert a new reservation into the database."""
+
     row = conn.execute(
         """
         INSERT INTO reservations (
@@ -77,17 +313,17 @@ def create_reservation(
         (user_id, item_id, start_date, end_date, notes)
     ).fetchone()
 
-    # Convert the returned database row into a dictionary.
     return dict(zip(
         ("id", "user_id", "item_id",
          "start_date", "end_date", "status", "notes"),
         row
     ))
 
-def user_reservations(conn, user_id):
 
-    # Retrieve only reservations belonging to the authenticated user.
-    # Filtering by user_id prevents access to other users' reservations.
+def user_reservations(conn, user_id):
+    """Retrieve reservations belonging to the authenticated user."""
+
+    # Return both confirmed and cancelled reservations.
     rows = conn.execute(
         """
         SELECT id, user_id, item_id,
@@ -99,14 +335,98 @@ def user_reservations(conn, user_id):
         (user_id,)
     ).fetchall()
 
-    # Define the field names corresponding to the selected columns.
     fields = (
         "id", "user_id", "item_id",
         "start_date", "end_date", "status", "notes"
     )
 
-    # Convert each database row into a reservation dictionary.
     return [dict(zip(fields, row)) for row in rows]
+
+
+def company_reservations(conn, company_id):
+    """Retrieve reservations associated with a company's inventory."""
+
+    # Join reservations with items to determine
+    # which company owns the reserved equipment.
+    #
+    # Filtering by company_id enforces tenant isolation.
+    rows = conn.execute(
+        """
+        SELECT r.id, r.user_id, r.item_id,
+               r.start_date, r.end_date,
+               r.status, r.notes
+        FROM reservations AS r
+        JOIN items AS i
+            ON r.item_id = i.id
+        WHERE i.company_id = %s
+        ORDER BY r.id
+        """,
+        (company_id,)
+    ).fetchall()
+
+    fields = (
+        "id", "user_id", "item_id",
+        "start_date", "end_date", "status", "notes"
+    )
+
+    return [dict(zip(fields, row)) for row in rows]
+
+
+def find_reservation(conn, reservation_id, user_id):
+    """Retrieve a reservation belonging to a specific customer."""
+
+    # Filtering by user_id prevents customers from
+    # accessing another customer's reservation.
+    row = conn.execute(
+        """
+        SELECT id, user_id, item_id,
+               start_date, end_date, status, notes
+        FROM reservations
+        WHERE id = %s
+          AND user_id = %s
+        """,
+        (reservation_id, user_id)
+    ).fetchone()
+
+    fields = (
+        "id", "user_id", "item_id",
+        "start_date", "end_date", "status", "notes"
+    )
+
+    return dict(zip(fields, row)) if row else None
+
+
+def cancel_reservation(conn, reservation_id, user_id):
+    """Change an eligible reservation's status to cancelled."""
+
+    # The caller must acquire the corresponding item lock
+    # before invoking this operation.
+    #
+    # The ownership, status and start-date conditions
+    # provide additional database-level protection.
+    #
+    # Preserve the reservation instead of deleting it.
+
+    row = conn.execute(
+        """
+        UPDATE reservations
+        SET status = 'cancelled'
+        WHERE id = %s
+          AND user_id = %s
+          AND status = 'confirmed'
+          AND start_date > CURRENT_DATE
+        RETURNING id, user_id, item_id,
+                  start_date, end_date, status, notes
+        """,
+        (reservation_id, user_id)
+    ).fetchone()
+
+    fields = (
+        "id", "user_id", "item_id",
+        "start_date", "end_date", "status", "notes"
+    )
+
+    return dict(zip(fields, row)) if row else None
 
 
 # --------------------------------------------------
@@ -150,6 +470,7 @@ def register_idempotency_key(conn, user_id, key, request_hash):
 def get_idempotency_record(conn, user_id, key):
     # Retrieve the original request hash and stored response.
     # Keys are scoped to individual authenticated users.
+
     row = conn.execute(
         """SELECT request_hash, response_body
            FROM reservation_idempotency
@@ -173,6 +494,7 @@ def save_idempotency_response(conn, user_id, key, response):
     #
     # This operation belongs to the same transaction as
     # reservation creation, ensuring atomic persistence.
+
     conn.execute(
         """UPDATE reservation_idempotency
            SET response_body = %s::jsonb,
@@ -181,16 +503,10 @@ def save_idempotency_response(conn, user_id, key, response):
         (json.dumps(response, default=str), user_id, key),
     )
 
-def find_user_email(conn, user_id):
-    """Retrieve the email address of the reservation owner."""
 
-    row = conn.execute(
-    "SELECT email FROM users WHERE id = %s",
-    (user_id,)
-    ).fetchone()
-
-    return row[0] if row else None
-
+# --------------------------------------------------
+# Transactional outbox operations
+# --------------------------------------------------
 
 def create_outbox_event(conn, reservation_id, payload):
     """Store a pending reservation confirmation notification."""
@@ -214,6 +530,7 @@ def create_outbox_event(conn, reservation_id, payload):
             idempotency_key
         )
     )
+
 
 def claim_outbox_event(conn, max_attempts, lease_seconds):
     """Claim one available event for processing."""
@@ -327,3 +644,46 @@ def fail_outbox_event(conn, event_id, attempt, error):
         """,
         (error, event_id, attempt)
     )
+    
+def get_item_availability(conn, item_id):
+    """
+    Retrieve confirmed reservation periods for active equipment.
+
+    Returns None if the equipment does not exist or is inactive.
+
+    Only rental dates are returned to protect customer privacy.
+    Cancelled reservations do not block availability.
+    """
+
+    rows = conn.execute(
+        """
+        SELECT i.id, r.start_date, r.end_date
+        FROM items i
+        LEFT JOIN reservations r
+            ON r.item_id = i.id
+            AND r.status = 'confirmed'
+        WHERE i.id = %s
+            AND i.active = TRUE
+        ORDER BY r.start_date, r.end_date
+        """,
+        (item_id,)
+    ).fetchall()
+
+    # Equipment does not exist or is inactive.
+    if not rows:
+        return None
+
+    # Collect confirmed rental periods.
+    reserved_periods = [
+        {
+            "start_date": row[1],
+            "end_date": row[2]
+        }
+        for row in rows
+        if row[1] is not None
+    ]
+
+    return {
+        "item_id": item_id,
+        "reserved_periods": reserved_periods
+    }

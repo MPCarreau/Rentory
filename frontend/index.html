@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rentory | Equipment Rentals</title>
-<link rel="stylesheet" href="/frontend/styles.css">
+<link rel="stylesheet" href="/frontend/styles.css?v=7">
 </head>
 <body>
 
 <header>
   <div class="logo">Rent<span>ory</span></div>
-  <small>Equipment Rental Platform</small>
+  <small>Equipment Rental Platform · <span title="Administrator portal will be added next">Company portal coming soon</span></small>
 </header>
 
 <main>
@@ -29,12 +29,14 @@
 
       <div id="loginForm">
         <label for="email">Email address</label>
-        <input id="email" type="email" value="booker@rentory.test">
+        <input id="email" type="email" autocomplete="email">
 
         <label for="password">Password</label>
-        <input id="password" type="password" placeholder="Enter password">
+        <input id="password" type="password" placeholder="Enter password" autocomplete="current-password">
 
         <button id="loginButton" onclick="login()">Sign In</button>
+        <button class="secondary" id="registerButton" onclick="registerCustomer()">Create Customer Account</button>
+        <p>New customers: enter your email and a password of at least 8 characters, then create an account.</p>
       </div>
 
       <div id="signedIn" hidden>
@@ -48,9 +50,11 @@
     <section class="card">
       <div class="row">
         <h2>Available Equipment</h2>
-        <button class="secondary" onclick="loadItems()">Refresh</button>
+        <button class="secondary" onclick="loadCompanies()">Refresh</button>
       </div>
-      <p>Equipment currently listed in the Rentory inventory.</p>
+      <p>Choose a rental company to browse its active equipment.</p>
+      <label for="companySelect">Rental company</label>
+      <select id="companySelect" onchange="loadItems()"><option value="">Loading companies...</option></select>
       <div id="itemsList" class="empty">Loading inventory...</div>
     </section>
 
@@ -59,21 +63,33 @@
       <p>Choose equipment and select your rental dates.</p>
 
       <label for="itemSelect">Equipment</label>
-      <select id="itemSelect">
+      <select id="itemSelect" onchange="resetAvailability()">
         <option value="">Loading equipment...</option>
       </select>
 
+      <div class="calendar" aria-label="Equipment availability">
+        <div class="row calendar-header">
+          <button type="button" class="secondary" onclick="moveMonth(-1)" aria-label="Previous month">&lt;</button>
+          <strong id="calendarMonth"></strong>
+          <button type="button" class="secondary" onclick="moveMonth(1)" aria-label="Next month">&gt;</button>
+        </div>
+        <div class="calendar-legend"><span class="available">Available</span><span class="reserved">Reserved</span><span class="selected">Selected</span></div>
+        <div id="calendarGrid" class="calendar-grid"></div>
+        <p id="calendarMessage" aria-live="polite">Choose equipment.</p>
+        <button type="button" class="secondary" onclick="loadAvailability()">Refresh availability</button>
+      </div>
       <label for="startDate">Start date</label>
-      <input id="startDate" type="date">
+      <input id="startDate" type="date" onchange="renderCalendar()">
 
       <label for="endDate">End date</label>
-      <input id="endDate" type="date">
+      <input id="endDate" type="date" onchange="renderCalendar()">
 
       <label for="notes">Rental notes (optional)</label>
       <textarea id="notes" maxlength="500" rows="3"
         placeholder="Enter any special rental instructions"
-        style="width: 100%; box-sizing: border-box; font: inherit; padding: 10px; resize: vertical;"></textarea>
-      <small>Maximum 500 characters.</small>
+        ></textarea>
+      <small class="notes-hint">Maximum 500 characters.</small>
+      <p class="date-hint">The end date is the return date and is not included in the reserved period.</p>
 
       <button id="reserveButton" onclick="createReservation()">
         Reserve Equipment
@@ -89,6 +105,7 @@
         
       </div>
       <p>Bookings associated with your account.</p>
+      <div id="historyMessage" aria-live="polite"></div>
       <div id="reservationsList" class="empty">Sign in to view reservations.</div>
     </section>
 
@@ -96,7 +113,7 @@
       <h2>About Rentory</h2>
       <p>
         Rentory is a SOEN 387 project demonstrating REST API design,
-        JWT authentication, PostgreSQL persistence, layered architecture,
+        JWT authentication, multi-tenant inventory, PostgreSQL persistence, layered architecture,
         and concurrency-safe, idempotent equipment reservations.
       </p>
       <span class="tag">OpenAPI 3.1</span>
@@ -106,11 +123,14 @@
   </div>
 </main>
 
-<footer>Rentory — SOEN 387 | API v0.4.0</footer>
+<footer>Rentory — SOEN 387 | API v0.6.0</footer>
 
 <script>
 let token = "";
 let currentEmail = "";
+let inventoryVersion = 0;
+let companyVersion = 0;
+let reservationVersion = 0;
 
 // Keep unresolved reservation operations separate by account and payload.
 // Retain their keys after uncertain failures so retries cannot double-book.
@@ -180,12 +200,40 @@ async function apiRequest(path, options = {}) {
   return data;
 }
 
+// Decode claims for display only. The API verifies all authorization.
+function tokenClaims(value) {
+  const part = value.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  return JSON.parse(atob(part));
+}
+
+async function registerCustomer() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  if (!email || password.length < 8 || new TextEncoder().encode(password).length > 72) {
+    showMessage("loginMessage", "Enter an email and a password of 8 characters or more (maximum 72 UTF-8 bytes).", "error");
+    return;
+  }
+  const button = document.getElementById("registerButton");
+  button.disabled = true;
+  document.getElementById("loginButton").disabled = true;
+  try {
+    await apiRequest("/auth/register", {method: "POST", body: JSON.stringify({email, password})});
+    showMessage("loginMessage", "Account created. You can now sign in.", "success");
+  } catch (error) {
+    showMessage("loginMessage", error.status === 409 ? "This email is already registered." : "Registration failed: " + error.message, "error");
+  } finally {
+    button.disabled = false;
+    document.getElementById("loginButton").disabled = false;
+  }
+}
+
 async function login() {
   const email = document.getElementById("email").value.trim();
   const password = document.getElementById("password").value;
   const button = document.getElementById("loginButton");
 
   button.disabled = true;
+  document.getElementById("registerButton").disabled = true;
   try {
     const data = await apiRequest("/auth/login", {
       method: "POST",
@@ -196,8 +244,12 @@ async function login() {
       throw new Error("Login response did not contain an access token.");
     }
 
+    if (tokenClaims(data.access_token).role === "company_admin") {
+      throw new Error("Company administrators must use the company portal (coming in the next step).");
+    }
     token = data.access_token;
     currentEmail = email;
+    document.getElementById("password").value = "";
 
     document.getElementById("loginForm").hidden = true;
     document.getElementById("signedIn").hidden = false;
@@ -211,12 +263,15 @@ async function login() {
     showMessage("loginMessage", "Login failed: " + error.message, "error");
   } finally {
     button.disabled = false;
+    document.getElementById("registerButton").disabled = false;
   }
 }
 
 function logout() {
   token = "";
   currentEmail = "";
+  reservationVersion++;
+  document.getElementById("password").value = "";
   // Clear private rental instructions when signing out.
   document.getElementById("notes").value = "";
   document.getElementById("loginForm").hidden = false;
@@ -227,6 +282,7 @@ function logout() {
     "Sign in to view reservations.";
   document.getElementById("loginMessage").textContent = "";
   document.getElementById("reservationMessage").textContent = "";
+  document.getElementById("historyMessage").textContent = "";
 }
 
 function makeItemCard(item) {
@@ -243,34 +299,58 @@ function makeItemCard(item) {
   return card;
 }
 
+// Load the public directory and preserve the selected company on refresh.
+async function loadCompanies() {
+  const version = ++companyVersion;
+  ++inventoryVersion;
+  const select = document.getElementById("companySelect");
+  const previous = select.value;
+  select.disabled = true;
+  document.getElementById("itemSelect").replaceChildren();
+   resetAvailability();
+  document.getElementById("itemsList").textContent = "Loading companies...";
+  try {
+    const companies = await apiRequest("/companies");
+    if (version !== companyVersion) return;
+    select.replaceChildren(new Option("Choose a company", ""));
+    for (const company of companies) {
+      select.add(new Option(company.name, company.id));
+    }
+    if (companies.some(company => String(company.id) === previous)) select.value = previous;
+    else if (companies.length) select.value = String(companies[0].id);
+    await loadItems();
+  } catch (error) {
+    if (version !== companyVersion) return;
+    select.replaceChildren(new Option("Unable to load companies", ""));
+    document.getElementById("itemsList").textContent = error.message;
+  } finally {
+    if (version === companyVersion) select.disabled = false;
+  }
+}
+
 async function loadItems() {
+  const version = ++inventoryVersion;
+  const companyId = document.getElementById("companySelect").value;
   const list = document.getElementById("itemsList");
   const select = document.getElementById("itemSelect");
-
-  list.textContent = "Loading inventory...";
-  select.replaceChildren();
-
+  select.replaceChildren(new Option("Choose equipment", ""));
+   resetAvailability();
+  list.textContent = companyId ? "Loading inventory..." : "Choose a rental company.";
+  if (!companyId) return;
   try {
-    const data = await apiRequest("/items");
-    const items = Array.isArray(data) ? data : data?.items || [];
-
+    const items = await apiRequest(`/companies/${encodeURIComponent(companyId)}/items`);
+    if (version !== inventoryVersion) return;
     list.replaceChildren();
-
     if (!items.length) {
-      list.textContent = "No equipment found.";
+      list.textContent = "No active equipment in this company.";
       return;
     }
-
     for (const item of items) {
       list.appendChild(makeItemCard(item));
-
-      const option = document.createElement("option");
-      option.value = item.id;
-      option.textContent = item.name || "Equipment #" + item.id;
-      select.appendChild(option);
+      select.add(new Option(item.name, item.id));
     }
   } catch (error) {
-    list.textContent = "Unable to load inventory: " + error.message;
+    if (version === inventoryVersion) list.textContent = "Unable to load inventory: " + error.message;
   }
 }
 
@@ -350,6 +430,10 @@ async function createReservation() {
       pending = null;
     }
 
+    if (!pending && periods && String(itemId) === document.getElementById("itemSelect").value && overlapsRange(startDate, endDate)) {
+      showMessage("reservationMessage", "Selected dates overlap a confirmed reservation. Choose another period.", "error");
+      return;
+    }
     if (!pending) {
       pending = { key: crypto.randomUUID(), createdAt: Date.now() };
       // Persist before sending: if storage fails, do not submit.
@@ -380,7 +464,7 @@ async function createReservation() {
       "success"
     );
 
-    await loadReservations();
+    await Promise.all([loadReservations(), loadAvailability()]);
   } catch (error) {
     let message = error.message;
 
@@ -398,7 +482,7 @@ async function createReservation() {
     if (token !== requestToken) return;
 
     if (error.status === 409) {
-      message = "This equipment is already reserved for those dates.";
+      message = "This equipment is inactive or already reserved for those dates.";
     } else if (error.status === 403) {
       message = "Your account does not have permission to create reservations.";
     } else if (error.status === 401) {
@@ -415,6 +499,7 @@ async function createReservation() {
     }
 
     showMessage("reservationMessage", message, "error");
+    if (error.status === 409 || error.status === 404 || !error.status || error.status >= 500) await loadAvailability();
   } finally {
     button.disabled = false;
   }
@@ -429,11 +514,12 @@ async function loadReservations() {
   }
 
   const requestToken = token;
+  const version = ++reservationVersion;
   list.textContent = "Loading reservations...";
 
   try {
     const data = await apiRequest("/reservations/me");
-    if (token !== requestToken) return;
+    if (token !== requestToken || version !== reservationVersion) return;
     const reservations = Array.isArray(data)
       ? data
       : data?.reservations || [];
@@ -456,10 +542,12 @@ async function loadReservations() {
       details.textContent =
         "Equipment #" + reservation.item_id +
         " | " + reservation.start_date +
-        " to " + reservation.end_date +
-        " | " + reservation.status;
+        " to " + reservation.end_date;
 
-      card.append(title, details);
+      const status = document.createElement("span");
+      status.className = "booking-status " + (reservation.status === "cancelled" ? "cancelled" : "confirmed");
+      status.textContent = reservation.status;
+      card.append(title, details, status);
 
       // Render notes as plain text to prevent HTML injection.
       if (typeof reservation.notes === "string") {
@@ -469,15 +557,135 @@ async function loadReservations() {
         note.style.overflowWrap = "anywhere";
         card.appendChild(note);
       }
+      // Local date is a UI hint; the API enforces the database date.
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+      if (reservation.status === "confirmed" && reservation.start_date > today) {
+        const cancel = document.createElement("button");
+        cancel.className = "danger";
+        cancel.textContent = "Cancel reservation";
+        cancel.onclick = () => cancelReservation(reservation.id, cancel);
+        card.appendChild(cancel);
+      }
       list.appendChild(card);
     }
   } catch (error) {
-    if (token !== requestToken) return;
+    if (token !== requestToken || version !== reservationVersion) return;
     list.textContent = "Unable to load reservations: " + error.message;
   }
 }
 
-loadItems();
+// Cancellation is idempotent on the server; retry safely if uncertain.
+async function cancelReservation(id, button) {
+  if (!token || button.disabled || !window.confirm(`Cancel reservation #${id}?`)) return;
+  const requestToken = token;
+  button.disabled = true;
+  try {
+    const result = await apiRequest(`/reservations/${id}`, {method: "DELETE"});
+    if (token !== requestToken) return;
+    if (result?.status !== "cancelled") throw new Error("Cancellation outcome uncertain. Refresh your reservations.");
+    showMessage("historyMessage", "Reservation cancelled.", "success");
+    await Promise.all([loadReservations(), loadAvailability()]);
+  } catch (error) {
+    if (token !== requestToken) return;
+    const message = error.status === 409 ? "This rental has already started and cannot be cancelled." : error.status === 401 ? "Session expired. Sign in again." : "Cancellation failed or uncertain: " + error.message;
+    showMessage("historyMessage", message, "error");
+    await loadAvailability();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Availability is advisory; the server remains the booking authority.
+let availabilityVersion = 0;
+let periods = null;
+let calendarState = "Choose equipment.";
+let month = new Date();
+month.setDate(1);
+
+function dateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+function overlapsRange(start, end) {
+  return periods?.some(p => start < p.end_date && p.start_date < end) ?? false;
+}
+function resetAvailability() {
+  document.getElementById("startDate").value = "";
+  document.getElementById("endDate").value = "";
+  month = new Date();
+  month.setDate(1);
+  loadAvailability();
+}
+async function loadAvailability() {
+  const version = ++availabilityVersion;
+  const id = document.getElementById("itemSelect").value;
+  periods = null;
+  calendarState = id ? "Loading availability..." : "Choose equipment.";
+  renderCalendar();
+  if (!id) return;
+  try {
+    const data = await apiRequest(`/items/${encodeURIComponent(id)}/availability`, {cache: "no-store"});
+    if (version !== availabilityVersion || id !== document.getElementById("itemSelect").value) return;
+    if (String(data?.item_id) !== id || !Array.isArray(data.reserved_periods)) throw new Error("Invalid availability response");
+    periods = data.reserved_periods;
+    calendarState = "Select a start date, then a return date.";
+  } catch (error) {
+    if (version !== availabilityVersion) return;
+    calendarState = "Unable to load availability. Refresh to try again.";
+  }
+  renderCalendar();
+}
+function moveMonth(offset) {
+  month = new Date(month.getFullYear(), month.getMonth()+offset, 1);
+  renderCalendar();
+}
+function chooseDate(day) {
+  const start = document.getElementById("startDate");
+  const end = document.getElementById("endDate");
+  if (!periods) return;
+  if (!start.value || end.value || day <= start.value) {
+    if (periods.some(p => p.start_date <= day && day < p.end_date)) return;
+    start.value = day;
+    end.value = "";
+  } else {
+    if (overlapsRange(start.value, day)) return;
+    end.value = day;
+  }
+  renderCalendar();
+}
+function renderCalendar() {
+  const grid = document.getElementById("calendarGrid");
+  const start = document.getElementById("startDate").value;
+  const end = document.getElementById("endDate").value;
+  const today = dateKey(new Date());
+  document.getElementById("calendarMonth").textContent = month.toLocaleDateString("en-US", {month:"long", year:"numeric"});
+  grid.replaceChildren();
+  for (const label of ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]) {
+    const cell = document.createElement("span"); cell.className = "weekday"; cell.textContent = label; grid.append(cell);
+  }
+  for (let i=0; i<month.getDay(); i++) grid.append(document.createElement("span"));
+  const count = new Date(month.getFullYear(), month.getMonth()+1, 0).getDate();
+  for (let i=1; i<=count; i++) {
+    const day = dateKey(new Date(month.getFullYear(), month.getMonth(), i));
+    const reserved = periods?.some(p => p.start_date <= day && day < p.end_date);
+    const choosingEnd = start && !end && day > start;
+    const canEnd = choosingEnd && !overlapsRange(start, day);
+    const selected = day === start || (end && start && day >= start && day <= end);
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = i;
+    b.className = "calendar-day " + (!periods || day < today ? "unknown" : reserved ? "reserved" : selected ? "selected" : "available");
+    if (day === end) b.classList.add("return-day");
+    b.disabled = !periods || day < today || (choosingEnd ? !canEnd : reserved);
+    b.setAttribute("aria-label", day + (reserved ? ", reserved" : periods ? ", available" : ", availability unknown") + (canEnd ? ", selectable return date" : "") + (selected ? ", selected" : ""));
+    b.onclick = () => chooseDate(day);
+    grid.append(b);
+  }
+  document.getElementById("calendarMessage").textContent = periods && start && end && overlapsRange(start,end) ? "Selected dates overlap a reservation. Choose another period, or retry the same booking if its previous outcome was uncertain." : periods && start && !end ? "Choose a return date. A reserved start date may be used as your return date." : calendarState;
+}
+// Preserve the ability to replay an uncertain booking with its original key.
+// A calendar conflict alone must not block an existing idempotent retry.
+renderCalendar();
+loadCompanies();
 </script>
 </body>
 </html>

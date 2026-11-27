@@ -243,3 +243,146 @@ footer {
     padding: 18px 24px;
   }
 }
+
+/* Multi-tenant customer interface additions */
+.notice:empty { display: none; }
+.card { min-width: 0; overflow-wrap: anywhere; }
+.booking small { display: block; margin-bottom: 6px; }
+.booking-status { display: inline-block; padding: 4px 9px; border-radius: 12px; font-size: 12px; font-weight: bold; text-transform: capitalize; }
+.booking-status.confirmed { background: #eaf8f0; color: var(--green); }
+.booking-status.cancelled { background: #edf0f5; color: var(--muted); }
+.booking button { display: block; margin-top: 12px; }
+textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; color: var(--navy); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (max-width: 700px) { header, .row { flex-wrap: wrap; } }
+
+
+/* Availability calendar */
+
+.calendar {
+  width: 100%;
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: nowrap;
+  margin-bottom: 12px;
+}
+
+.calendar-header button {
+  margin: 0;
+  padding: 8px 12px;
+}
+
+#calendarGrid {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+#calendarGrid .weekday {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 8px 0;
+}
+
+#calendarGrid button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.calendar-legend {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 12px;
+}
+
+.calendar-legend span {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 4px;
+}
+
+.calendar .available {
+  background: #eaf8f0;
+  color: #176b41;
+}
+
+.calendar .reserved {
+  background: #ffe4e4;
+  color: #a12a2a;
+}
+
+.calendar .selected {
+  background: var(--blue);
+  color: white;
+}
+
+.calendar .unknown {
+  background: #edf0f5;
+  color: var(--muted);
+}
+
+#calendarGrid button:disabled {
+  opacity: 0.75;
+}
+
+#calendarGrid button:not(:disabled):hover {
+  outline: 2px solid var(--blue);
+}
+
+#calendarGrid button.return-day {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.calendar p {
+  margin: 12px 0 0;
+}
+
+.calendar > button {
+  margin-top: 8px;
+  padding: 8px 12px;
+}
+
+/* Reservation notes */
+
+textarea {
+  display: block;
+  font: inherit;
+  padding: 12px;
+  resize: vertical;
+  background: white;
+}
+
+.notes-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.card .date-hint {
+  font-size: 12px;
+  margin-bottom: 0;
+}

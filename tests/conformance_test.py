@@ -145,6 +145,25 @@ def validate_response(path, method, response):
 
     response_spec = documented_responses[status]
 
+    # Resolve reusable OpenAPI response references.
+    while "$ref" in response_spec:
+
+        reference = response_spec["$ref"]
+
+        # Only local OpenAPI references are supported.
+        assert reference.startswith("#/"), (
+            f"Unsupported reference: {reference}"
+        )
+
+        response_spec = CONTRACT
+
+        # Navigate through the OpenAPI document
+        # to retrieve the referenced response.
+        for part in reference[2:].split("/"):
+            part = part.replace("~1", "/").replace("~0", "~")
+            response_spec = response_spec[part]
+
+    # Retrieve the content after resolving all references.
     content = response_spec.get("content", {})
 
     # Responses without documented content should have

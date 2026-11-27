@@ -2,16 +2,70 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Rentory",
-    "description": "Authentication and concurrency-safe, idempotent rental bookings",
-    "version": "0.4.0"
+    "version": "0.6.0",
+    "description": "A multi-tenant rental inventory and reservation platform supporting company-owned inventory, customer reservations, JWT authentication, tenant isolation, concurrency-safe bookings, idempotency and asynchronous notifications."
   },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8000",
+      "description": "Local development server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health"
+    },
+    {
+      "name": "Authentication"
+    },
+    {
+      "name": "Companies"
+    },
+    {
+      "name": "Inventory"
+    },
+    {
+      "name": "Reservations"
+    }
+  ],
   "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Check database connectivity",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Service is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
+        "tags": [
+          "Health"
+        ],
         "summary": "Liveness check",
-        "description": "Checks whether the application is running without checking external dependencies.",
         "operationId": "liveness",
-        "security": [],
+        "description": "Determines whether the application is running independently of external dependencies.",
         "responses": {
           "200": {
             "description": "Application is alive",
@@ -19,13 +73,14 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "status"
+                  ],
                   "properties": {
                     "status": {
-                      "type": "string",
                       "const": "alive"
                     }
-                  },
-                  "required": ["status"]
+                  }
                 }
               }
             }
@@ -35,10 +90,12 @@
     },
     "/health/ready": {
       "get": {
+        "tags": [
+          "Health"
+        ],
         "summary": "Readiness check",
-        "description": "Checks whether the application and PostgreSQL database are available.",
         "operationId": "readiness",
-        "security": [],
+        "description": "Determines whether the application and PostgreSQL are available.",
         "responses": {
           "200": {
             "description": "Application is ready",
@@ -46,13 +103,14 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "status"
+                  ],
                   "properties": {
                     "status": {
-                      "type": "string",
                       "const": "ready"
                     }
-                  },
-                  "required": ["status"]
+                  }
                 }
               }
             }
@@ -63,30 +121,15 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "status"
+                  ],
                   "properties": {
                     "status": {
-                      "type": "string",
                       "const": "not_ready"
                     }
-                  },
-                  "required": ["status"]
+                  }
                 }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/health": {
-      "get": {
-        "summary": "Health",
-        "operationId": "health_health_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
               }
             }
           }
@@ -95,24 +138,30 @@
     },
     "/auth/login": {
       "post": {
-        "summary": "Login",
-        "operationId": "login_auth_login_post",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Authenticate an account",
+        "operationId": "login",
+        "description": "Authenticates a customer or company administrator and issues a signed RS256 JWT.",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LoginRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Authentication successful",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
               }
             }
           },
@@ -127,106 +176,42 @@
             }
           },
           "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
     },
-    "/items": {
-      "get": {
-        "summary": "Items",
-        "operationId": "items_items_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/reservations": {
+    "/auth/register": {
       "post": {
-        "summary": "Reserve",
-        "operationId": "reserve_reservations_post",
-        "description": "Requires the reservations:write permission. Reservation creation requires an idempotency key scoped to the authenticated user. Successful idempotency records remain valid for 24 hours from the time the response is stored. During this period, repeating the same request with the same key returns the original stored response. Reusing an unexpired key with different valid reservation parameters returns 422. After 24 hours, the key expires and may be registered for a new operation. Replaying a response does not extend the retention period. Failed reservation attempts are rolled back and do not consume the key. Expiration does not delete or cancel existing reservations. Optional notes are limited to 500 characters. Omitted notes and explicit null are equivalent for idempotency; different non-null notes constitute different reservation parameters. Previously stored responses may omit notes.",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Client-generated key identifying one reservation operation. Reuse the same key when retrying the same request within the 24-hour retention period. Generate a new key for a new reservation operation. After expiration, replay of the original response is no longer guaranteed.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255,
-              "pattern": "\\S"
-            }
-          }
+        "tags": [
+          "Authentication"
         ],
+        "summary": "Register a customer",
+        "operationId": "register_customer",
+        "description": "Creates a customer account with reservation read and write permissions. The server assigns the account role and permissions.",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReservationRequest"
+                "$ref": "#/components/schemas/CustomerRegistration"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
-            "description": "Reservation created successfully or original successful response replayed for an identical idempotent request",
+            "description": "Customer account created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReservationResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid authentication token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Requested item does not exist. Error code: item_not_found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
+                  "$ref": "#/components/schemas/AccountResponse"
                 }
               }
             }
           },
           "409": {
-            "description": "Item unavailable for the requested dates. Error code: item_unavailable.",
+            "description": "Email address already registered",
             "content": {
               "application/json": {
                 "schema": {
@@ -236,7 +221,410 @@
             }
           },
           "422": {
-            "description": "Invalid request body, invalid rental dates, missing idempotency key, invalid idempotency key, or reuse of a successful key with different reservation parameters. The client must correct the request before retrying.",
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/companies": {
+      "get": {
+        "tags": [
+          "Companies"
+        ],
+        "summary": "List rental companies",
+        "operationId": "companies",
+        "description": "Returns all registered rental companies.",
+        "responses": {
+          "200": {
+            "description": "Companies retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompanyResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Companies"
+        ],
+        "summary": "Register a rental company",
+        "operationId": "register_company",
+        "description": "Atomically creates a rental company and its administrator account. If account creation fails, company creation is rolled back.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanyRegistration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Company and administrator created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyRegistrationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email address already registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/companies/me/items": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Retrieve administrator inventory",
+        "operationId": "admin_items",
+        "description": "Requires inventory:read permission and a company administrator account. Returns all inventory belonging to the authenticated administrator's company, including inactive equipment.",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company inventory retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/companies/me/reservations": {
+      "get": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Retrieve company reservations",
+        "operationId": "company_reservations",
+        "description": "Requires company:reservations:read permission. Returns only reservations associated with inventory belonging to the authenticated administrator's company.",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company reservations retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReservationResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/companies/{company_id}/items": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Retrieve public company inventory",
+        "operationId": "company_items",
+        "description": "Returns active equipment belonging to the specified rental company.",
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company inventory retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Company not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/items": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "List active rental equipment",
+        "operationId": "items",
+        "description": "Returns active equipment across all rental companies while preserving the original item response structure.",
+        "responses": {
+          "200": {
+            "description": "Equipment retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Item"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Create an inventory item",
+        "operationId": "add_item",
+        "description": "Requires inventory:write permission and a company administrator account. Company ownership is derived from the authenticated account rather than the request body.",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Inventory item created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/items/{item_id}": {
+      "patch": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Modify an inventory item",
+        "operationId": "edit_item",
+        "description": "Requires inventory:write permission. Administrators may rename, deactivate or reactivate equipment belonging to their own company. Deactivation prevents new reservations without deleting existing reservations.",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Inventory item updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Item does not exist or belongs to another company",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/reservations": {
+      "post": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Create a reservation",
+        "operationId": "reserve",
+        "description": "Requires a customer account with reservations:write permission. Creates a concurrency-safe reservation using pessimistic row locking. Overlapping confirmed reservations are rejected. The end date is exclusive. Successful reservations and notification outbox events are committed atomically. Reusing an idempotency key with identical parameters within the 24-hour retention period returns the original successful response. Reusing the key with different parameters is rejected. Omitted and null notes are equivalent.",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Unique request identifier used to prevent duplicate reservations. Successful responses are retained for 24 hours. Replaying a successful request does not extend its retention period.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "\\S"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reservation created or original successful response replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Requested item not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Equipment is inactive or unavailable for the requested rental period",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request, invalid rental dates, invalid idempotency key or idempotency key reuse with different parameters",
             "content": {
               "application/json": {
                 "schema": {
@@ -248,197 +636,451 @@
                       "$ref": "#/components/schemas/HTTPValidationError"
                     }
                   ]
-                },
-                "examples": {
-                  "missing_key": {
-                    "summary": "Missing idempotency key",
-                    "value": {
-                      "detail": "idempotency_key_required"
-                    }
-                  },
-                  "invalid_key": {
-                    "summary": "Invalid idempotency key",
-                    "value": {
-                      "detail": "invalid_idempotency_key"
-                    }
-                  },
-                  "key_reuse": {
-                    "summary": "Key reused with different reservation parameters",
-                    "value": {
-                      "detail": "idempotency_key_reuse"
-                    }
-                  },
-                  "invalid_dates": {
-                    "summary": "Invalid rental period",
-                    "value": {
-                      "detail": "end_date must be after start_date"
-                    }
-                  }
                 }
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/reservations/me": {
       "get": {
-        "summary": "My Reservations",
-        "operationId": "my_reservations_reservations_me_get",
-        "description": "Requires the reservations:read permission. Returns only reservations belonging to the authenticated user.",
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Retrieve personal reservations",
+        "operationId": "my_reservations",
+        "description": "Requires a customer account with reservations:read permission. Returns only reservations belonging to the authenticated customer, including cancelled reservations.",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Personal reservations retrieved successfully",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/ReservationResponse"
-                  },
-                  "title": "Response My Reservations Reservations Me Get"
+                  }
                 }
               }
             }
           },
           "401": {
-            "description": "Missing or invalid authentication token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/APIError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           }
-        },
+        }
+      }
+    },
+    "/reservations/{reservation_id}": {
+      "delete": {
+        "tags": [
+          "Reservations"
+        ],
+        "summary": "Cancel a reservation",
+        "operationId": "cancel_reservation",
+        "description": "Requires a customer account with reservations:write permission. Customers may cancel only their own reservations before the rental start date. Cancellation changes the reservation status to cancelled without deleting its record. Cancelled reservations no longer block inventory availability. Repeated cancellation requests return the cancelled reservation without additional changes.",
         "security": [
           {
             "HTTPBearer": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "reservation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation cancelled or previously cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Reservation or associated item not found, or reservation belongs to another customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cancellation is not permitted because the rental has already started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/items/{item_id}/availability": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "summary": "Get equipment availability",
+        "description": "Retrieve confirmed reservation periods for active equipment without exposing customer information. Cancelled reservations are excluded. End dates are exclusive.",
+        "operationId": "get_item_availability",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Equipment availability retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Equipment not found or inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
       }
     }
   },
   "components": {
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "RS256 signed JWT. Current account roles, permissions and company affiliations are verified against PostgreSQL."
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing or invalid authentication token",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/APIError"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Insufficient permissions or unauthorized account role",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/APIError"
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Request or business-rule validation failed",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/APIError"
+                },
+                {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
     "schemas": {
-      "APIError": {
-        "type": "object",
-        "properties": {
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["detail"]
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "required": ["detail"],
-        "title": "HTTPValidationError"
-      },
       "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
         "properties": {
           "email": {
-            "type": "string",
-            "title": "Email"
+            "type": "string"
           },
           "password": {
             "type": "string",
-            "title": "Password"
+            "format": "password"
           }
-        },
-        "type": "object",
-        "required": ["email", "password"],
-        "title": "LoginRequest"
+        }
       },
-      "ReservationRequest": {
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type"
+        ],
         "properties": {
-          "item_id": {
-            "type": "integer",
-            "title": "Item Id"
+          "access_token": {
+            "type": "string"
           },
-          "start_date": {
+          "token_type": {
             "type": "string",
-            "format": "date",
-            "title": "Start Date"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date",
-            "title": "End Date"
-          },
-          "notes": {
-            "type": ["string", "null"],
-            "maxLength": 500,
-            "default": null,
-            "title": "Notes",
-            "description": "Optional rental instructions. Omission and null both mean no notes."
+            "const": "bearer"
           }
-        },
-        "type": "object",
-        "required": ["item_id", "start_date", "end_date"],
-        "title": "ReservationRequest"
+        }
       },
-      "ReservationResponse": {
+      "CustomerRegistration": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Email address normalized to lowercase before storage."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "Password must contain at least 8 characters and must not exceed 72 UTF-8 bytes."
+          }
+        }
+      },
+      "CompanyRegistration": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Email address of the company administrator."
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "Password must contain at least 8 characters and must not exceed 72 UTF-8 bytes."
+          }
+        }
+      },
+      "AccountResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role",
+          "company_id"
+        ],
         "properties": {
           "id": {
-            "type": "integer",
-            "title": "Id"
+            "type": "integer"
           },
-          "user_id": {
-            "type": "integer",
-            "title": "User Id"
+          "email": {
+            "type": "string"
           },
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "company_admin"
+            ]
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null for customer accounts. Identifies the owning company for administrator accounts."
+          }
+        }
+      },
+      "CompanyResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          }
+        }
+      },
+      "CompanyRegistrationResponse": {
+        "type": "object",
+        "required": [
+          "company",
+          "administrator"
+        ],
+        "properties": {
+          "company": {
+            "$ref": "#/components/schemas/CompanyResponse"
+          },
+          "administrator": {
+            "$ref": "#/components/schemas/AccountResponse"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ItemCreate": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          }
+        }
+      },
+      "ItemUpdate": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ItemResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "company_id",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "company_id": {
+            "type": "integer"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ReservationRequest": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "start_date",
+          "end_date"
+        ],
+        "properties": {
           "item_id": {
-            "type": "integer",
-            "title": "Item Id"
+            "type": "integer"
           },
           "start_date": {
             "type": "string",
-            "format": "date",
-            "title": "Start Date"
+            "format": "date"
           },
           "end_date": {
             "type": "string",
             "format": "date",
-            "title": "End Date"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
+            "description": "Exclusive rental end date. Must occur after the start date."
           },
           "notes": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 500,
             "default": null,
-            "title": "Notes",
-            "description": "Optional rental instructions. Omission and null both mean no notes."
+            "description": "Optional rental instructions. Omitted and null notes are treated equivalently."
           }
-        },
+        }
+      },
+      "ReservationResponse": {
         "type": "object",
         "required": [
           "id",
@@ -448,11 +1090,62 @@
           "end_date",
           "status"
         ],
-        "title": "ReservationResponse"
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "integer"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "cancelled"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "default": null
+          }
+        }
+      },
+      "APIError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
       },
       "ValidationError": {
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
         "properties": {
           "loc": {
+            "type": "array",
             "items": {
               "anyOf": [
                 {
@@ -462,35 +1155,66 @@
                   "type": "integer"
                 }
               ]
-            },
-            "type": "array",
-            "title": "Location"
+            }
           },
           "msg": {
-            "type": "string",
-            "title": "Message"
+            "type": "string"
           },
           "type": {
+            "type": "string"
+          }
+        }
+      },
+      "HTTPValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            }
+          }
+        }
+      },
+      "ReservedPeriod": {
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "properties": {
+          "start_date": {
             "type": "string",
-            "title": "Error Type"
+            "format": "date"
           },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
+          "end_date": {
+            "type": "string",
+            "format": "date"
           }
         },
+        "additionalProperties": false
+      },
+      "AvailabilityResponse": {
         "type": "object",
-        "required": ["loc", "msg", "type"],
-        "title": "ValidationError"
-      }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
+        "required": [
+          "item_id",
+          "reserved_periods"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "integer"
+          },
+          "reserved_periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservedPeriod"
+            }
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

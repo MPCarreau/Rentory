@@ -40,19 +40,20 @@ def login():
     }
 
 
-def unique_body():
+def unique_body(isolated_item):
+    """
+    Generate a reservation for isolated test equipment.
+    """
 
-    offset = uuid.uuid4().int % 100000
-    start = date(2030, 1, 1) + timedelta(days=offset)
+    start = date.today() + timedelta(days=30)
 
     return {
-        "item_id": 1,
+        "item_id": isolated_item,
         "start_date": start.isoformat(),
         "end_date": (
             start + timedelta(days=2)
         ).isoformat()
     }
-
 
 def reserve(headers, body, key):
 
@@ -86,10 +87,10 @@ def get_outbox_events(reservation_id):
 # 1. Successful reservation creates an outbox event
 # --------------------------------------------------
 
-def test_reservation_creates_outbox_event():
+def test_reservation_creates_outbox_event(isolated_item):
 
     headers = login()
-    body = unique_body()
+    body = unique_body(isolated_item)
 
     response = reserve(
         headers,
@@ -126,10 +127,10 @@ def test_reservation_creates_outbox_event():
 # 2. Idempotent replay creates no duplicate event
 # --------------------------------------------------
 
-def test_replay_does_not_duplicate_outbox():
+def test_replay_does_not_duplicate_outbox(isolated_item):
 
     headers = login()
-    body = unique_body()
+    body = unique_body(isolated_item)
     key = str(uuid.uuid4())
 
     first = reserve(headers, body, key)
@@ -153,10 +154,10 @@ def test_replay_does_not_duplicate_outbox():
 # 3. Rejected reservation creates no outbox event
 # --------------------------------------------------
 
-def test_rejected_reservation_creates_no_outbox():
+def test_rejected_reservation_creates_no_outbox(isolated_item):
 
     headers = login()
-    body = unique_body()
+    body = unique_body(isolated_item)
 
     first = reserve(
         headers,
@@ -196,9 +197,9 @@ def test_rejected_reservation_creates_no_outbox():
 # 4. Outbox failure rolls back the transaction
 # --------------------------------------------------
 
-def test_outbox_failure_rolls_back_reservation(monkeypatch):
+def test_outbox_failure_rolls_back_reservation(monkeypatch, isolated_item):
 
-    body = unique_body()
+    body = unique_body(isolated_item)
     key = str(uuid.uuid4())
 
     start = date.fromisoformat(body["start_date"])
