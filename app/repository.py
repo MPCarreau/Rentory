@@ -168,3 +168,150 @@ def save_idempotency_response(conn, user_id, key, response):
            WHERE user_id = %s AND idempotency_key = %s""",
         (json.dumps(response, default=str), user_id, key),
     )
+
+def find_user_email(conn, user_id):
+    """Retrieve the email address of the reservation owner."""
+
+    row = conn.execute(
+    "SELECT email FROM users WHERE id = %s",
+    (user_id,)
+    ).fetchone()
+
+    return row[0] if row else None
+
+
+def create_outbox_event(conn, reservation_id, payload):
+    """Store a pending reservation confirmation notification."""
+
+    idempotency_key = f"reservation-confirmation-{reservation_id}"
+
+    conn.execute(
+        """
+        INSERT INTO outbox_events (
+            reservation_id,
+            event_type,
+            payload,
+            idempotency_key
+        )
+        VALUES (%s, %s, %s::jsonb, %s)
+        """,
+        (
+            reservation_id,
+            "reservation_confirmation",
+            json.dumps(payload, default=str),
+            idempotency_key
+        )
+    )
+
+def claim_outbox_event(conn, max_attempts, lease_seconds):
+    """Claim one available event for processing."""
+
+    # Flag abandoned tasks that have exhausted their attempts.
+    conn.execute(
+        """
+        UPDATE outbox_events
+        SET status = 'needs_attention',
+            locked_until = NULL,
+            last_error = 'Processing attempts exhausted'
+        WHERE status = 'processing'
+          AND locked_until <= NOW()
+          AND attempts >= %s
+        """,
+        (max_attempts,)
+    )
+
+    row = conn.execute(
+        """
+        WITH candidate AS (
+            SELECT id
+            FROM outbox_events
+            WHERE attempts < %s
+              AND (
+                  (
+                      status = 'pending'
+                      AND next_attempt_at <= NOW()
+                  )
+                  OR
+                  (
+                      status = 'processing'
+                      AND locked_until <= NOW()
+                  )
+              )
+            ORDER BY next_attempt_at, id
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+        )
+        UPDATE outbox_events AS event
+        SET status = 'processing',
+            attempts = event.attempts + 1,
+            locked_until = NOW() + (%s * INTERVAL '1 second')
+        FROM candidate
+        WHERE event.id = candidate.id
+        RETURNING event.id,
+                  event.payload,
+                  event.idempotency_key,
+                  event.attempts
+        """,
+        (max_attempts, lease_seconds)
+    ).fetchone()
+
+    if row is None:
+        return None
+
+    return dict(zip(
+        ("id", "payload", "idempotency_key", "attempts"),
+        row
+    ))
+
+
+def complete_outbox_event(conn, event_id, attempt):
+    """Mark a successfully accepted notification as completed."""
+
+    conn.execute(
+        """
+        UPDATE outbox_events
+        SET status = 'completed',
+            processed_at = NOW(),
+            locked_until = NULL,
+            last_error = NULL
+        WHERE id = %s
+          AND status = 'processing'
+          AND attempts = %s
+        """,
+        (event_id, attempt)
+    )
+
+
+def retry_outbox_event(conn, event_id, attempt, delay, error):
+    """Schedule another notification attempt."""
+
+    conn.execute(
+        """
+        UPDATE outbox_events
+        SET status = 'pending',
+            next_attempt_at = NOW() + (%s * INTERVAL '1 second'),
+            last_error = %s,
+            locked_until = NULL
+        WHERE id = %s
+          AND status = 'processing'
+          AND attempts = %s
+        """,
+        (delay, error, event_id, attempt)
+    )
+
+
+def fail_outbox_event(conn, event_id, attempt, error):
+    """Flag a notification for human intervention."""
+
+    conn.execute(
+        """
+        UPDATE outbox_events
+        SET status = 'needs_attention',
+            last_error = %s,
+            locked_until = NULL
+        WHERE id = %s
+          AND status = 'processing'
+          AND attempts = %s
+        """,
+        (error, event_id, attempt)
+    )
