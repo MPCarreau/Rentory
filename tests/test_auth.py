@@ -3,6 +3,11 @@
 
 import requests
 
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 BASE = "http://127.0.0.1:8000"
 
 
@@ -18,8 +23,8 @@ def test_authentication():
     reader = requests.post(
         f"{BASE}/auth/login",
         json={
-            "email": "reader@rentory.test",
-            "password": "DemoReader123!"
+            "email": os.environ["TEST_READER_EMAIL"],
+            "password": os.environ["TEST_READER_PASSWORD"]
         },
         timeout=10
     )

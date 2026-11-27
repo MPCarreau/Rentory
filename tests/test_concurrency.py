@@ -6,6 +6,11 @@ from datetime import date, timedelta
 
 import requests
 
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 BASE = "http://127.0.0.1:8000"
 
 
@@ -13,7 +18,7 @@ def test_concurrent_reservations():
     # Authenticate as a user allowed to create reservations.
     login = requests.post(
         f"{BASE}/auth/login",
-        json={"email": "booker@rentory.test", "password": 'DemoBooker123!'},
+        json={"email": os.environ["TEST_BOOKER_EMAIL"], "password": os.environ["TEST_BOOKER_PASSWORD"]},
         timeout=10
     )
     login.raise_for_status()

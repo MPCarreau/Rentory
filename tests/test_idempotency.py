@@ -8,6 +8,11 @@ import requests
 
 from app.database import connect
 
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 BASE = "http://127.0.0.1:8000"
 
@@ -22,8 +27,8 @@ def login():
     response = requests.post(
         f"{BASE}/auth/login",
         json={
-            "email": "booker@rentory.test",
-            "password": "DemoBooker123!"
+            "email": os.environ["TEST_BOOKER_EMAIL"],
+            "password": os.environ["TEST_BOOKER_PASSWORD"]
         },
         timeout=10
     )
@@ -76,7 +81,7 @@ def get_record(key):
                      SELECT id FROM users
                      WHERE email = %s
                  )""",
-            (key, "booker@rentory.test")
+            (key, os.environ["TEST_BOOKER_EMAIL"])
         ).fetchone()
 
 

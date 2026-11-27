@@ -9,6 +9,11 @@ import requests
 from app.database import connect
 from app import service, repository
 
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 BASE = "http://127.0.0.1:8000"
 
@@ -22,8 +27,8 @@ def login():
     response = requests.post(
         f"{BASE}/auth/login",
         json={
-            "email": "booker@rentory.test",
-            "password": "DemoBooker123!"
+            "email": os.environ["TEST_BOOKER_EMAIL"],
+            "password": os.environ["TEST_BOOKER_PASSWORD"]
         },
         timeout=10
     )
@@ -107,7 +112,7 @@ def test_reservation_creates_outbox_event():
     assert attempts == 0
 
     assert payload["reservation_id"] == reservation_id
-    assert payload["customer_email"] == "booker@rentory.test"
+    assert payload["customer_email"] == os.environ["TEST_BOOKER_EMAIL"]
     assert payload["item_id"] == body["item_id"]
     assert payload["start_date"] == body["start_date"]
     assert payload["end_date"] == body["end_date"]
@@ -203,7 +208,7 @@ def test_outbox_failure_rolls_back_reservation(monkeypatch):
 
         user_record = repository.find_user_by_email(
             conn,
-            "booker@rentory.test"
+            os.environ["TEST_BOOKER_EMAIL"]
         )
 
     user = {
@@ -286,7 +291,7 @@ def test_outbox_failure_rolls_back_reservation(monkeypatch):
               AND payload->>'end_date' = %s
             """,
             (
-                "booker@rentory.test",
+                os.environ["TEST_BOOKER_EMAIL"],
                 str(body["item_id"]),
                 body["start_date"],
                 body["end_date"]

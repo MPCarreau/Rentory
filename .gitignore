@@ -1,7 +1,28 @@
+# Environment variables
 .env
+.env.*
+!.env.example
+
+# Authentication keys
 keys/
+*.pem
+
+# Python generated files
 __pycache__/
 *.pyc
+*.pyo
+
+# Virtual environments
 .venv/
+venv/
+
+# Testing and coverage
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Generated notification databases
 notifications.sqlite3*
+
+# Logs
+*.log

@@ -5,6 +5,11 @@ from datetime import date, timedelta
 
 import requests
 
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 BASE = "http://127.0.0.1:8000"
 
@@ -42,13 +47,13 @@ def login(email, password):
 def login_users():
 
     first_user = login(
-        "booker@rentory.test",
-        "DemoBooker123!"
+        os.environ["TEST_BOOKER_EMAIL"],
+        os.environ["TEST_BOOKER_PASSWORD"]
     )
 
     second_user = login(
-        "booker2@rentory.test",
-        "DemoBooker456!"
+        os.environ["TEST_BOOKER2_EMAIL"],
+        os.environ["TEST_BOOKER2_PASSWORD"]
     )
 
     return first_user, second_user

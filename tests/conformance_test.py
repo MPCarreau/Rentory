@@ -25,6 +25,11 @@ from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 # --------------------------------------------------
 # 1. Configuration
@@ -270,8 +275,8 @@ def test_login_contract():
     """
 
     login(
-        "booker@rentory.test",
-        "DemoBooker123!"
+        os.environ["TEST_BOOKER_EMAIL"],
+        os.environ["TEST_BOOKER_PASSWORD"]
     )
 
 
@@ -282,8 +287,8 @@ def test_reservations_me_contract():
     """
 
     headers = login(
-        "booker@rentory.test",
-        "DemoBooker123!"
+        os.environ["TEST_BOOKER_EMAIL"],
+        os.environ["TEST_BOOKER_PASSWORD"]
     )
 
     response = requests.get(
@@ -352,8 +357,8 @@ def test_insufficient_scope_contract():
     # The reader account has reservations:read,
     # but not reservations:write.
     headers = login(
-        "reader@rentory.test",
-        "DemoReader123!"
+        os.environ["TEST_READER_EMAIL"],
+        os.environ["TEST_READER_PASSWORD"]
     )
 
     body = unique_dates()
@@ -387,8 +392,8 @@ def test_create_reservation_contract():
     """
 
     headers = login(
-        "booker@rentory.test",
-        "DemoBooker123!"
+        os.environ["TEST_BOOKER_EMAIL"],
+        os.environ["TEST_BOOKER_PASSWORD"]
     )
 
     body = unique_dates()
@@ -425,8 +430,8 @@ def test_booking_conflict_contract():
     """
 
     headers = login(
-        "booker@rentory.test",
-        "DemoBooker123!"
+        os.environ["TEST_BOOKER_EMAIL"],
+        os.environ["TEST_BOOKER_PASSWORD"]
     )
 
     body = unique_dates()
