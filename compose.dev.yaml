@@ -1,0 +1,34 @@
+services:
+
+  # Enable live API development
+  api:
+    volumes:
+      - ./app:/app/app:ro
+      - ./frontend:/app/frontend:ro
+      - ./openapi.json:/app/openapi.json:ro
+
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"
+
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - /app/app
+
+  # Allow local worker code changes
+  worker:
+    volumes:
+      - ./app:/app/app:ro
+
+  # Allow local notification provider changes
+  provider:
+    volumes:
+      - ./notification_provider.py:/app/notification_provider.py:ro

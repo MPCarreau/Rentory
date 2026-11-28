@@ -1,0 +1,36 @@
+# Git repository
+.git
+.gitignore
+
+# Python virtual environments
+venv/
+.venv/
+env/
+
+# Python cache and test artifacts
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+keys/
+**/*.pem
+
+# Local notification database
+notifications.sqlite3*
+
+# Logs
+*.log
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db

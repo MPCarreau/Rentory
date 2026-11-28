@@ -1,0 +1,92 @@
+services:
+
+  # PostgreSQL database
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: rentory_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rentory_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-time database initialization
+  init:
+    image: rentory:local
+    build: .
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/rentory_db
+    command: ["python", "init_db.py"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Rentory API and frontend
+  api:
+    image: rentory:local
+    build: .
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/rentory_db
+      JWT_PRIVATE_KEY_FILE: /app/keys/private.pem
+      JWT_PUBLIC_KEY_FILE: /app/keys/public.pem
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./keys:/app/keys:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Mock notification provider
+  provider:
+    image: rentory:local
+    build: .
+    environment:
+      NOTIFICATION_DATABASE: /data/notifications.sqlite3
+      NOTIFICATION_FAILURE_MODE: ${NOTIFICATION_FAILURE_MODE:-none}
+    command:
+      - python
+      - -m
+      - uvicorn
+      - notification_provider:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - notification_data:/data
+    restart: unless-stopped
+
+  # Asynchronous notification worker
+  worker:
+    image: rentory:local
+    build: .
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/rentory_db
+      NOTIFICATION_PROVIDER_URL: http://provider:8001
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      provider:
+        condition: service_started
+    restart: unless-stopped
+
+# Persistent storage
+volumes:
+  postgres_data:
+  notification_data:
