@@ -850,3 +850,7 @@ def demo_frontend():
     return FileResponse(
         BASE_DIR / "frontend" / "index.html"
     )
+
+@app.get("/admin", include_in_schema=False)
+def admin_dashboard():
+    return FileResponse("frontend/admin.html")

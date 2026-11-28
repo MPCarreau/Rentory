@@ -386,3 +386,27 @@ textarea {
   font-size: 12px;
   margin-bottom: 0;
 }
+
+/* Portal navigation button */
+
+.portal-button {
+  display: inline-block;
+  background: var(--blue);
+  color: white;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: bold;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.portal-button:hover {
+  background: #2854b8;
+  color: white;
+}
+
+.portal-button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}

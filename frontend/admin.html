@@ -1,0 +1,1059 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rentory | Company Portal</title>
+
+  <link rel="stylesheet" href="/frontend/styles.css?v=8">
+
+  <style>
+    [hidden] {
+      display: none !important;
+    }
+
+
+    .admin-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      max-width: 1100px;
+      margin: 24px auto;
+      padding: 0 24px;
+    }
+
+    .admin-full {
+      grid-column: 1 / -1;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .stat {
+      background: #f4f6fa;
+      border: 1px solid #e2e7f0;
+      border-radius: 10px;
+      padding: 20px;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 30px;
+      margin-top: 8px;
+    }
+
+    .inventory-entry {
+      border: 1px solid #e2e7f0;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 12px;
+    }
+
+    .inventory-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .inventory-actions button {
+      width: auto;
+    }
+
+    .active-label,
+    .inactive-label {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .active-label {
+      background: #eaf8f0;
+      color: #167347;
+    }
+
+    .inactive-label {
+      background: #edf0f5;
+      color: #64748b;
+    }
+
+    @media (max-width: 700px) {
+      .admin-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <div class="logo">Rentory | Company Portal</div>
+  <a href="/demo" class="portal-button">Customer Portal</a>
+</header>
+
+<section class="hero">
+  <h1>Manage your rental business</h1>
+  <p>
+    Manage your equipment, monitor reservations and
+    operate your company through Rentory.
+  </p>
+</section>
+
+<!-- Authentication and company registration -->
+
+<main id="authSection" class="admin-layout">
+
+  <section class="card">
+    <h2>Company sign in</h2>
+
+    <form id="loginForm">
+      <label for="loginEmail">Email</label>
+      <input
+        id="loginEmail"
+        type="email"
+        autocomplete="username"
+        required
+      >
+
+      <label for="loginPassword">Password</label>
+      <input
+        id="loginPassword"
+        type="password"
+        autocomplete="current-password"
+        required
+      >
+
+      <button type="submit">Sign in</button>
+    </form>
+
+    <div id="loginMessage" class="notice" role="status"></div>
+  </section>
+
+  <section class="card">
+    <h2>Register your company</h2>
+
+    <form id="registerForm">
+      <label for="companyName">Company name</label>
+      <input
+        id="companyName"
+        maxlength="150"
+        required
+      >
+
+      <label for="registerEmail">Administrator email</label>
+      <input
+        id="registerEmail"
+        type="email"
+        maxlength="254"
+        autocomplete="email"
+        required
+      >
+
+      <label for="registerPassword">Password</label>
+      <input
+        id="registerPassword"
+        type="password"
+        minlength="8"
+        maxlength="72"
+        autocomplete="new-password"
+        required
+      >
+
+      <button type="submit">Register company</button>
+    </form>
+
+    <div id="registerMessage" class="notice" role="status"></div>
+  </section>
+
+</main>
+
+<!-- Authenticated administrator dashboard -->
+
+<main id="dashboard" class="admin-layout" hidden>
+
+  <section class="card admin-full">
+    <div class="row">
+      <div>
+        <h2 id="companyTitle">Company dashboard</h2>
+        <p id="accountDetails"></p>
+      </div>
+
+      <button
+        id="logoutButton"
+        class="secondary"
+        type="button"
+      >
+        Sign out
+      </button>
+    </div>
+
+    <div id="dashboardMessage" class="notice" role="status"></div>
+  </section>
+
+  <!-- Company statistics -->
+
+  <section class="card admin-full">
+    <h2>Company overview</h2>
+
+    <div class="stats">
+
+      <div class="stat">
+        Total equipment
+        <strong id="totalItems">—</strong>
+      </div>
+
+      <div class="stat">
+        Active equipment
+        <strong id="activeItems">—</strong>
+      </div>
+
+      <div class="stat">
+        Confirmed bookings
+        <strong id="confirmedBookings">—</strong>
+      </div>
+
+      <div class="stat">
+        Cancelled bookings
+        <strong id="cancelledBookings">—</strong>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Add equipment -->
+
+  <section class="card">
+    <h2>Add equipment</h2>
+
+    <form id="addItemForm">
+      <label for="itemName">Equipment name</label>
+
+      <input
+        id="itemName"
+        maxlength="150"
+        required
+      >
+
+      <button type="submit">Add equipment</button>
+    </form>
+
+    <div id="itemMessage" class="notice" role="status"></div>
+  </section>
+
+  <!-- Inventory management -->
+
+  <section class="card">
+    <div class="row">
+      <h2>Company inventory</h2>
+
+      <button
+        id="refreshInventory"
+        class="secondary"
+        type="button"
+      >
+        Refresh
+      </button>
+    </div>
+
+    <div id="inventoryList"></div>
+  </section>
+
+  <!-- Company reservations -->
+
+  <section class="card admin-full">
+    <div class="row">
+      <h2>Company reservations</h2>
+
+      <button
+        id="refreshReservations"
+        class="secondary"
+        type="button"
+      >
+        Refresh
+      </button>
+    </div>
+
+    <div id="reservationList"></div>
+  </section>
+
+</main>
+
+<footer>
+  Rentory | Equipment Rental Management Platform
+</footer>
+
+<script>
+
+// --------------------------------------------------
+// Application state
+// --------------------------------------------------
+
+let token = null;
+let currentCompanyId = null;
+let inventory = [];
+let reservations = [];
+
+let inventoryVersion = 0;
+let reservationVersion = 0;
+let sessionVersion = 0;
+
+const $ = id => document.getElementById(id);
+
+
+// --------------------------------------------------
+// Message and API helpers
+// --------------------------------------------------
+
+function showMessage(id, message, type = "") {
+  const element = $(id);
+
+  element.textContent = message;
+  element.className = "notice " + type;
+}
+
+
+function friendlyError(error) {
+
+  if (error.status === 401) {
+    return "Authentication failed or session expired.";
+  }
+
+  if (error.status === 403) {
+    return "You do not have permission to perform this operation.";
+  }
+
+  if (error.message === "email_already_registered") {
+    return "This email address is already registered.";
+  }
+
+  if (error.message === "item_not_found") {
+    return "Equipment not found.";
+  }
+
+  return error.message;
+}
+
+
+async function apiRequest(path, options = {}, authenticated = true) {
+
+  const headers = {
+    "Content-Type": "application/json",
+    ...(options.headers || {})
+  };
+
+  if (authenticated && token) {
+    headers.Authorization = "Bearer " + token;
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers
+  });
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+
+    const detail = typeof data?.detail === "string"
+      ? data.detail
+      : `Request failed (${response.status}).`;
+
+    const error = new Error(detail);
+
+    error.status = response.status;
+
+    throw error;
+  }
+
+  return data;
+}
+
+
+// Decode token claims for interface display only.
+// The server remains responsible for authorization.
+
+function tokenClaims(accessToken) {
+
+  const encoded = accessToken.split(".")[1]
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+
+  const padded = encoded.padEnd(
+    Math.ceil(encoded.length / 4) * 4,
+    "="
+  );
+
+  const bytes = Uint8Array.from(
+    atob(padded),
+    character => character.charCodeAt(0)
+  );
+
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+
+// --------------------------------------------------
+// Company registration
+// --------------------------------------------------
+
+$("registerForm").addEventListener("submit", async event => {
+
+  event.preventDefault();
+
+  const button = event.target.querySelector("button");
+
+  const companyName = $("companyName").value.trim();
+  const email = $("registerEmail").value.trim();
+  const password = $("registerPassword").value;
+
+  if (!companyName) {
+    showMessage("registerMessage", "Enter a company name.", "error");
+    return;
+  }
+
+  if (new TextEncoder().encode(password).length > 72) {
+    showMessage("registerMessage", "Password is too long.", "error");
+    return;
+  }
+
+  const requestSession = sessionVersion;
+
+  button.disabled = true;
+
+  showMessage("registerMessage", "Registering company...");
+
+  try {
+
+    await apiRequest("/companies", {
+      method: "POST",
+      body: JSON.stringify({
+        name: companyName,
+        email: email,
+        password: password
+      })
+    }, false);
+
+    if (requestSession !== sessionVersion) return;
+
+    event.target.reset();
+
+    $("loginEmail").value = email;
+
+    showMessage(
+      "registerMessage",
+      "Company registered successfully. You can now sign in.",
+      "success"
+    );
+
+  } catch (error) {
+
+    if (requestSession !== sessionVersion) return;
+
+    showMessage(
+      "registerMessage",
+      friendlyError(error),
+      "error"
+    );
+
+  } finally {
+
+    button.disabled = false;
+  }
+});
+
+
+// --------------------------------------------------
+// Administrator authentication
+// --------------------------------------------------
+
+$("loginForm").addEventListener("submit", async event => {
+
+  event.preventDefault();
+
+  const button = event.target.querySelector("button");
+  const email = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
+
+  button.disabled = true;
+
+  showMessage("loginMessage", "Signing in...");
+
+  try {
+
+    const result = await apiRequest("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: email,
+        password: password
+      })
+    }, false);
+
+    const claims = tokenClaims(result.access_token);
+
+    if (claims.role !== "company_admin" ||
+        claims.company_id == null) {
+
+      throw new Error(
+        "This portal requires a company administrator account."
+      );
+    }
+
+    token = result.access_token;
+    currentCompanyId = claims.company_id;
+
+    sessionVersion++;
+
+    $("accountDetails").textContent =
+      email + " | Company administrator";
+
+    $("companyTitle").textContent =
+      "Company #" + currentCompanyId;
+
+    $("loginPassword").value = "";
+
+    showMessage("loginMessage", "");
+    showMessage("registerMessage", "");
+
+    $("authSection").hidden = true;
+    $("dashboard").hidden = false;
+
+    await Promise.all([
+      loadCompany(),
+      loadInventory(),
+      loadReservations()
+    ]);
+
+  } catch (error) {
+
+    showMessage(
+      "loginMessage",
+      friendlyError(error),
+      "error"
+    );
+
+  } finally {
+
+    button.disabled = false;
+  }
+});
+
+
+// --------------------------------------------------
+// Sign out
+// --------------------------------------------------
+
+$("logoutButton").addEventListener("click", () => {
+
+  token = null;
+  currentCompanyId = null;
+
+  sessionVersion++;
+  inventoryVersion++;
+  reservationVersion++;
+
+  inventory = [];
+  reservations = [];
+
+  $("inventoryList").replaceChildren();
+  $("reservationList").replaceChildren();
+
+  $("addItemForm").reset();
+  $("registerForm").reset();
+
+  $("accountDetails").textContent = "";
+  $("companyTitle").textContent = "Company dashboard";
+
+  showMessage("dashboardMessage", "");
+  showMessage("itemMessage", "");
+  showMessage("loginMessage", "Signed out.", "success");
+
+  for (const id of [
+    "totalItems",
+    "activeItems",
+    "confirmedBookings",
+    "cancelledBookings"
+  ]) {
+    $(id).textContent = "—";
+  }
+
+  $("dashboard").hidden = true;
+  $("authSection").hidden = false;
+});
+
+
+// --------------------------------------------------
+// Company information
+// --------------------------------------------------
+
+async function loadCompany() {
+
+  const requestSession = sessionVersion;
+
+  try {
+
+    const companies = await apiRequest(
+      "/companies", {}, false
+    );
+
+    if (requestSession !== sessionVersion) return;
+
+    const company = companies.find(
+      entry => entry.id === currentCompanyId
+    );
+
+    if (company) {
+      $("companyTitle").textContent = company.name;
+    }
+
+  } catch (error) {
+
+    if (requestSession !== sessionVersion) return;
+
+    showMessage(
+      "dashboardMessage",
+      "Unable to load company information.",
+      "error"
+    );
+  }
+}
+
+
+// --------------------------------------------------
+// Load company inventory
+// --------------------------------------------------
+
+async function loadInventory() {
+
+  if (!token) return;
+
+  const requestSession = sessionVersion;
+  const version = ++inventoryVersion;
+
+  try {
+
+    const result = await apiRequest("/companies/me/items");
+
+    if (requestSession !== sessionVersion ||
+        version !== inventoryVersion) return;
+
+    inventory = result;
+
+    renderInventory();
+    renderReservations();
+
+    $("totalItems").textContent = inventory.length;
+
+    $("activeItems").textContent = inventory.filter(
+      item => item.active
+    ).length;
+
+  } catch (error) {
+
+    if (requestSession !== sessionVersion ||
+        version !== inventoryVersion) return;
+
+    $("inventoryList").textContent = friendlyError(error);
+
+    $("totalItems").textContent = "—";
+    $("activeItems").textContent = "—";
+  }
+}
+
+
+// --------------------------------------------------
+// Render inventory
+// --------------------------------------------------
+
+function renderInventory() {
+
+  const list = $("inventoryList");
+
+  list.replaceChildren();
+
+  if (!inventory.length) {
+    list.textContent = "No equipment added yet.";
+    return;
+  }
+
+  for (const item of inventory) {
+
+    const card = document.createElement("div");
+    card.className = "inventory-entry";
+
+    const heading = document.createElement("div");
+    heading.className = "row";
+
+    const title = document.createElement("strong");
+    title.textContent = item.name;
+
+    const status = document.createElement("span");
+
+    status.className = item.active
+      ? "active-label"
+      : "inactive-label";
+
+    status.textContent = item.active
+      ? "Active"
+      : "Inactive";
+
+    heading.append(title, status);
+
+    const details = document.createElement("p");
+    details.textContent = "Equipment #" + item.id;
+
+    const actions = document.createElement("div");
+    actions.className = "inventory-actions";
+
+    const renameButton = document.createElement("button");
+
+    renameButton.type = "button";
+    renameButton.className = "secondary";
+    renameButton.textContent = "Rename";
+
+    renameButton.onclick = () => renameItem(item, actions);
+
+    const toggleButton = document.createElement("button");
+
+    toggleButton.type = "button";
+
+    toggleButton.className = item.active
+      ? "danger"
+      : "secondary";
+
+    toggleButton.textContent = item.active
+      ? "Deactivate"
+      : "Reactivate";
+
+    toggleButton.onclick = () => toggleItem(item, actions);
+
+    actions.append(renameButton, toggleButton);
+
+    card.append(heading, details, actions);
+
+    list.appendChild(card);
+  }
+}
+
+
+// --------------------------------------------------
+// Add equipment
+// --------------------------------------------------
+
+$("addItemForm").addEventListener("submit", async event => {
+
+  event.preventDefault();
+
+  if (!token) return;
+
+  const name = $("itemName").value.trim();
+
+  if (!name) {
+    showMessage("itemMessage", "Enter an equipment name.", "error");
+    return;
+  }
+
+  const button = event.target.querySelector("button");
+  const requestSession = sessionVersion;
+
+  button.disabled = true;
+
+  try {
+
+    await apiRequest("/items", {
+      method: "POST",
+      body: JSON.stringify({ name: name })
+    });
+
+    if (requestSession !== sessionVersion) return;
+
+    event.target.reset();
+
+    showMessage(
+      "itemMessage",
+      "Equipment added successfully.",
+      "success"
+    );
+
+    await loadInventory();
+
+  } catch (error) {
+
+    if (requestSession !== sessionVersion) return;
+
+    showMessage(
+      "itemMessage",
+      friendlyError(error),
+      "error"
+    );
+
+  } finally {
+
+    button.disabled = false;
+  }
+});
+
+
+// --------------------------------------------------
+// Rename equipment
+// --------------------------------------------------
+
+async function renameItem(item, actions) {
+
+  const value = window.prompt(
+    "Enter the new equipment name:",
+    item.name
+  );
+
+  if (value === null) return;
+
+  const name = value.trim();
+
+  if (!name || name.length > 150) {
+
+    showMessage(
+      "itemMessage",
+      "Equipment names must contain 1–150 characters.",
+      "error"
+    );
+
+    return;
+  }
+
+  if (name === item.name) return;
+
+  await updateItem(
+    item.id,
+    { name: name },
+    actions
+  );
+}
+
+
+// --------------------------------------------------
+// Activate or deactivate equipment
+// --------------------------------------------------
+
+async function toggleItem(item, actions) {
+
+  const message = item.active
+    ? `Deactivate ${item.name}? Customers will no longer be able to reserve it. Existing reservations will remain.`
+    : `Reactivate ${item.name}?`;
+
+  if (!window.confirm(message)) return;
+
+  await updateItem(
+    item.id,
+    { active: !item.active },
+    actions
+  );
+}
+
+
+// --------------------------------------------------
+// Update equipment through PATCH
+// --------------------------------------------------
+
+async function updateItem(id, changes, actions) {
+
+  if (!token) return;
+
+  const requestSession = sessionVersion;
+  const buttons = actions.querySelectorAll("button");
+
+  buttons.forEach(button => button.disabled = true);
+
+  try {
+
+    await apiRequest(`/items/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(changes)
+    });
+
+    if (requestSession !== sessionVersion) return;
+
+    showMessage(
+      "itemMessage",
+      "Equipment updated successfully.",
+      "success"
+    );
+
+    await loadInventory();
+
+  } catch (error) {
+
+    if (requestSession !== sessionVersion) return;
+
+    showMessage(
+      "itemMessage",
+      friendlyError(error),
+      "error"
+    );
+
+  } finally {
+
+    buttons.forEach(button => button.disabled = false);
+  }
+}
+
+
+// --------------------------------------------------
+// Load company reservations
+// --------------------------------------------------
+
+async function loadReservations() {
+
+  if (!token) return;
+
+  const requestSession = sessionVersion;
+  const version = ++reservationVersion;
+
+  try {
+
+    const result = await apiRequest(
+      "/companies/me/reservations"
+    );
+
+    if (requestSession !== sessionVersion ||
+        version !== reservationVersion) return;
+
+    reservations = result;
+
+    renderReservations();
+
+    $("confirmedBookings").textContent =
+      reservations.filter(
+        reservation => reservation.status === "confirmed"
+      ).length;
+
+    $("cancelledBookings").textContent =
+      reservations.filter(
+        reservation => reservation.status === "cancelled"
+      ).length;
+
+  } catch (error) {
+
+    if (requestSession !== sessionVersion ||
+        version !== reservationVersion) return;
+
+    $("reservationList").textContent = friendlyError(error);
+
+    $("confirmedBookings").textContent = "—";
+    $("cancelledBookings").textContent = "—";
+  }
+}
+
+
+// --------------------------------------------------
+// Render company reservations
+// --------------------------------------------------
+
+function renderReservations() {
+
+  const list = $("reservationList");
+
+  list.replaceChildren();
+
+  if (!reservations.length) {
+    list.textContent = "No reservations yet.";
+    return;
+  }
+
+  for (const reservation of reservations) {
+
+    const card = document.createElement("div");
+    card.className = "booking";
+
+    const item = inventory.find(
+      entry => entry.id === reservation.item_id
+    );
+
+    const title = document.createElement("strong");
+
+    title.textContent =
+      "Reservation #" + reservation.id;
+
+    const equipment = document.createElement("small");
+
+    equipment.textContent =
+      "Equipment: " +
+      (item ? item.name : "#" + reservation.item_id);
+
+    const customer = document.createElement("small");
+
+    customer.textContent =
+      "Customer #" + reservation.user_id;
+
+    const dates = document.createElement("small");
+
+    dates.textContent =
+      reservation.start_date +
+      " to " +
+      reservation.end_date;
+
+    const status = document.createElement("span");
+
+    status.className =
+      "booking-status " +
+      (reservation.status === "cancelled"
+        ? "cancelled"
+        : "confirmed");
+
+    status.textContent = reservation.status;
+
+    card.append(
+      title,
+      equipment,
+      customer,
+      dates,
+      status
+    );
+
+    // Render customer notes as plain text.
+    // Never insert customer-controlled HTML.
+
+    if (typeof reservation.notes === "string") {
+
+      const note = document.createElement("small");
+
+      note.textContent =
+        "Notes: " + reservation.notes;
+
+      note.style.whiteSpace = "pre-wrap";
+      note.style.overflowWrap = "anywhere";
+
+      card.appendChild(note);
+    }
+
+    list.appendChild(card);
+  }
+}
+
+
+// --------------------------------------------------
+// Refresh controls
+// --------------------------------------------------
+
+$("refreshInventory").addEventListener(
+  "click",
+  loadInventory
+);
+
+$("refreshReservations").addEventListener(
+  "click",
+  loadReservations
+);
+
+</script>
+
+</body>
+</html>
