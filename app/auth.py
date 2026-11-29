@@ -1,5 +1,5 @@
 """Authentication and account authorization using RS256 JWTs."""
-
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +20,8 @@ from app.database import connect
 
 
 load_dotenv()
+
+logger = logging.getLogger("rentory")
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -130,7 +132,14 @@ def current_user(
 
         user_id = int(payload["sub"])
 
-    except (jwt.PyJWTError, ValueError, TypeError, OSError):
+    except (jwt.PyJWTError, ValueError, TypeError, OSError) as exc:
+
+        # Record the rejection category without exposing
+        # credentials, tokens or cryptographic keys.
+        logger.warning(
+            "JWT validation rejected: %s",
+            type(exc).__name__
+        )
 
         raise HTTPException(
             status_code=401,
@@ -152,6 +161,7 @@ def current_user(
 
     # Reject tokens belonging to accounts that no longer exist.
     if user is None:
+        logger.warning("JWT rejected: account no longer exists")
         raise HTTPException(
             status_code=401,
             detail="invalid_token",

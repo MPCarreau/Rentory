@@ -517,30 +517,6 @@ def items():
         return repository.list_items(conn)
 
 
-@app.get(
-    "/items/{item_id}/availability",
-    response_model=AvailabilityResponse
-)
-def get_item_availability(item_id: int):
-    """
-    Retrieve confirmed rental periods for active equipment.
-
-    This public endpoint does not expose customer identities,
-    reservation identifiers or private rental notes.
-    """
-
-    try:
-        with connect() as conn:
-            return service.get_item_availability(
-                conn,
-                item_id
-            )
-
-    except service.ItemNotFound:
-        raise HTTPException(
-            status_code=404,
-            detail="item_not_found"
-        )
 
 
 # --------------------------------------------------
@@ -853,4 +829,8 @@ def demo_frontend():
 
 @app.get("/admin", include_in_schema=False)
 def admin_dashboard():
-    return FileResponse("frontend/admin.html")
+    """Serve the company administrator frontend."""
+
+    return FileResponse(
+        BASE_DIR / "frontend" / "admin.html"
+    )
